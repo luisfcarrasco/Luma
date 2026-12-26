@@ -1,0 +1,14 @@
+Luma lexicon dataset — separate CC BY-SA 4.0 licensed data asset
+This resource adapts openly licensed dictionary glosses and frequency ordering. It is distinct from Luma's original application code, authored lessons, art, and sound files.
+
+Dictionary glosses: English Wiktionary contributors, https://en.wiktionary.org/ (CC BY-SA); extracted via doozan/spanish_data, https://github.com/doozan/spanish_data
+Source es-en.data blob 8b9a60ac959d8aa493e5b8a59c69a21ee68bc7a8.
+Each Spanish entry can be attributed to the Wiktionary entry at https://en.wiktionary.org/wiki/<headword> (history is available there).
+Frequency ordering: doozan/spanish_data/frequency.csv, blob 82e413365d281bfb3a224a8e168c2e6e64410228; upstream hermitdave/FrequencyWords (CC BY-SA 3.0): https://github.com/hermitdave/FrequencyWords
+Upstream repository attribution details: https://github.com/doozan/spanish_data/blob/master/README.md
+
+Changes: filtered to frequent Spanish headwords with suitable glosses, removed some variant and inappropriate glosses, retained selected senses and available part-of-speech/gender information, simplified selected high-frequency glosses, added a small set of original core function-word glosses, grouped by approximate frequency bands, and serialized into JSON. The ordering is not a validated CEFR vocabulary allocation. The resource has not been individually reviewed by a lexicographer.
+
+Adapted dataset: Creative Commons Attribution-ShareAlike 4.0 International, https://creativecommons.org/licenses/by-sa/4.0/
+Upstream frequency license: https://creativecommons.org/licenses/by-sa/3.0/
+Redistributors should retain this attribution, license notice, source links, and indication of changes. All data in words.json is freely available with this license.

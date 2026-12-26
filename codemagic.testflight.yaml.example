@@ -1,0 +1,19 @@
+# Use only after compile and device tests. Replace integration name.
+# Does not upload automatically; use App Store Connect manually when ready.
+workflows:
+  luma-signed:
+    name: Luma signed iOS archive
+    integrations:
+      app_store_connect: YOUR_CODEMAGIC_INTEGRATION_NAME
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.lccreative.luma
+    scripts:
+      - name: Set up signing
+        script: xcode-project use-profiles
+      - name: Build signed IPA
+        script: xcode-project build-ipa --project Luma.xcodeproj --scheme Luma
+    artifacts:
+      - build/ios/ipa/*.ipa
