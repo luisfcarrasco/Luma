@@ -30,7 +30,7 @@ project=(root/'Luma.xcodeproj/project.pbxproj').read_text()
 ids=set(re.findall(r'([0-9A-F]{24}) /\* .*? \*/ =',project))
 refs=set(re.findall(r'\b[0-9A-F]{24}\b',project))
 assert refs==ids,refs-ids
-assert 'MARKETING_VERSION = 0.7.0;' in project
+assert 'MARKETING_VERSION = 0.9.0;' in project
 for f in sources:assert f in project,f
 assert 'path = Sounds;' in project
 for j in src.rglob('*.json'):json.loads(j.read_text())
@@ -64,7 +64,7 @@ assert not any('TutorView' in v or 'URLSession' in v or 'OPENAI_API_KEY' in v fo
 assert 'GardenModel.swift' in project and 'GardenView.swift' in project
 assert 'GardenSave? = nil' in sources['Progress.swift']
 assert 'gardenReview:run.review' in sources['LessonView.swift']
-assert 'CURRENT_PROJECT_VERSION = 7;' in project
+assert 'CURRENT_PROJECT_VERSION = 10;' in project
 garden_assets=list((src/'Assets.xcassets').glob('garden_*.imageset'))
 assert len(garden_assets)==18
 for asset in garden_assets:
@@ -104,7 +104,7 @@ with wave.open(str(src/'Sounds/tap.wav')) as w:
     assert 0.04 < w.getnframes()/w.getframerate() < 0.15
     values=struct.unpack('<'+'h'*(w.getnframes()),w.readframes(w.getnframes()))
     assert 0.03 < max(abs(v) for v in values)/32768 < 0.8
-assert 'AnswerRules.swift' in project and 'SpanishAnswers.matches(typed,p.spanish)' in sources['LessonView.swift']
+assert 'AnswerRules.swift' in project and 'TranslationVariants.matches(typed,expected:p.spanish,id:p.id)' in sources['LessonView.swift']
 assert 'lessonOverview' in sources['LessonView.swift'] and '.flash' not in sources['LessonView.swift']
 assert 'AnswerShake' in sources['LessonView.swift'] and 'StarShower' in sources['LessonView.swift']
 assert 'TapSoundObserver' in sources['LumaApp.swift'] and 'var appearance = "Light"' in sources['LumaApp.swift']
@@ -134,5 +134,29 @@ for id,word,distractors in contrasts:
     assert len(set(map(norm,options)))==len(options),(id,options)
 assert 'consolidatedTopics' in sources['Progress.swift'] and 'SpiralPlanner' in sources['JourneyRules.swift']
 assert 'spiralIDs' in sources['LessonView.swift'] and 'TranslationVariants.matches' in sources['LessonView.swift']
-assert 'useTextInstead' in sources['LessonView.swift']
+
 print("PASS: 116 original grammar contrasts, valid targets and unique options; spiral practice and translation variants referenced.")
+
+# 0.8: text-only lessons and focused home. Stored story and vocabulary IDs stay compatible.
+lesson=sources['LessonView.swift']
+assert 'enum Kind: Equatable { case meaning, reverse, build, write, cloze, match }' in lesson
+assert not any(x in lesson for x in ['.listen', '.dictation', '.speak', 'voice.say(', 'SpeechPractice()', 'StoryView:'])
+home=sources['JourneyView.swift']
+assert 'currentCard(current)' in home and 'Continue lesson' in home and 'All lessons' in home
+assert 'Completed lessons' in home and 'Upcoming lessons' in home and 'StrengthenCard(action:strengthen)' in home
+assert 'showLevels=true' in home and 'Change level' in home
+assert 'Word trail' not in home and 'VocabularyPath()' not in home and 'StoryView(' not in home and 'ReadingLibrary()' not in home
+assert 'Label("Stories"' not in sources['LumaApp.swift'] and 'VocabularyBrowser()' in sources['LumaApp.swift']
+assert 'startStrengthening' in sources['LumaApp.swift']
+print("PASS: text-only questions, prominent next step and lesson history, adaptive practice, streamlined tabs, optional dictionary.")
+
+assert "UIColor(red:238.0/255.0,green:239.0/255.0,blue:243.0/255.0,alpha:1)" in sources["LumaApp.swift"]
+print("PASS: cool gray background and retained violet/white palette.")
+
+# Studio home: real stage progress and original actions remain wired.
+assert 'allLessonsLink' in home and 'stepsTotal=total+2' in home
+assert 'store.data.unitParts?' in home and 'store.consolidatedTopics.contains(unit.id)' in home
+assert 'if checking { checkpoint(unit) } else if strengthening { consolidate(unit) } else { start(unit) }' in home
+assert 'Text("Luma")' in home and 'Text("Spanish")' in home and 'studioSurface()' in home
+assert 'Color.panel' in home and 'strokeBorder' in home and 'Color.softLuma' in home
+print("PASS: Studio home styles, real progress and unchanged action routes.")
