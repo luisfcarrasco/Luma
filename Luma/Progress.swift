@@ -25,6 +25,11 @@ struct ProgressData: Codable {
     var lexiconIntroduced: Set<String>? = nil
     var savedLexicon: Set<String>? = nil
     var garden: GardenSave? = nil
+    // Optional additions: v0.4 saves decode without changing existing IDs or XP.
+    var journeyChecks: Set<String>? = nil
+    var journeyAccuracy: [String:Int]? = nil
+    var mistakeIDs: Set<String>? = nil
+    var practiceDays: [String:Int]? = nil
 }
 final class LearningStore: ObservableObject {
     @Published private(set) var data: ProgressData
@@ -42,6 +47,7 @@ final class LearningStore: ObservableObject {
             var crystals=migrated.earnedCrystals ?? []
             crystals.formUnion(migrated.words.filter { $0.value.interval >= 7 }.keys)
             migrated.earnedCrystals=crystals
+            if migrated.journeyChecks == nil { migrated.journeyChecks = migrated.units }
             if migrated.garden == nil {
                 var g=GardenSave()
                 g.water=migrated.words.values.filter { $0.interval >= 2 }.count
@@ -53,7 +59,7 @@ final class LearningStore: ObservableObject {
                 if decoded != nil,let raw=primary { defaults.set(raw,forKey:key+".backup") }
                 defaults.set(encoded,forKey:key)
             }
-        } else { data=ProgressData() }
+        } else { var fresh=ProgressData(); fresh.journeyChecks=[]; data=fresh }
     }
     func dayKey(_ date: Date = .now) -> String {
         let parts = Calendar.current.dateComponents([.year,.month,.day], from: date)
@@ -95,6 +101,28 @@ final class LearningStore: ObservableObject {
         copy.savedLexicon=saved; commit(copy)
     }
 
+    var journeyChecks:Set<String> { data.journeyChecks ?? data.units }
+    var mistakes:[Phrase] {
+        (data.mistakeIDs ?? []).sorted().compactMap { StudyCatalog.byID[$0] }
+    }
+    var preferredCourse:CourseLevel {
+        data.preferredLevel.flatMap { CourseLevel(rawValue:$0) } ?? .a1
+    }
+    var nextJourneyUnit:Unit? {
+        Curriculum.levelUnits(preferredCourse).first { !journeyChecks.contains($0.id) }
+    }
+    func finishCheckpoint(_ id:String,accuracy:Int) {
+        guard data.units.contains(id),accuracy >= 75 else { return }
+        var c=data; var checks=c.journeyChecks ?? c.units
+        checks.insert(id); c.journeyChecks=checks
+        var scores=c.journeyAccuracy ?? [:]; scores[id]=max(scores[id] ?? 0,accuracy); c.journeyAccuracy=scores
+        var days=c.lessonDays ?? [:]; days[dayKey(),default:0] += 1; c.lessonDays=days
+        commit(c)
+    }
+    func finishPractice() {
+        var c=data; var days=c.practiceDays ?? [:]; days[dayKey(),default:0] += 1; c.practiceDays=days
+        var sessions=c.lessonDays ?? [:]; sessions[dayKey(),default:0] += 1; c.lessonDays=sessions;commit(c)
+    }
     var next: Unit? {
         let preferred = data.preferredLevel.flatMap { CourseLevel(rawValue:$0) } ?? .a1
         let units = CourseLevel.allCases.drop(while: { $0 != preferred }).flatMap { Curriculum.levelUnits($0) }
@@ -104,7 +132,9 @@ final class LearningStore: ObservableObject {
     func answer(_ phrase: Phrase, correct: Bool, firstTry: Bool, schedule: Bool, needsReview: Bool, gardenReview: Bool = false) {
         var copy = data
         var record = copy.words[phrase.id] ?? WordRecord()
+        var mistakes=copy.mistakeIDs ?? []
         if correct {
+            if gardenReview && firstTry && !needsReview { mistakes.remove(phrase.id) }
             // Only successful scheduled review retrieval earns water, never repeated XP farming.
             if gardenReview && firstTry && record.due <= .now && record.correct > 0 {
                 var garden = copy.garden ?? GardenSave()
@@ -120,10 +150,12 @@ final class LearningStore: ObservableObject {
             copy.xp += firstTry ? 10 : 5
             copy.days[dayKey(), default:0] += firstTry ? 10 : 5
         } else {
+            mistakes.insert(phrase.id)
             record.interval = 0
             record.due = .now
         }
         copy.words[phrase.id] = record
+        copy.mistakeIDs=mistakes
         commit(copy)
     }
     func nextPart(_ unit:Unit) -> Int {

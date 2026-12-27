@@ -62,6 +62,8 @@ struct LessonRun: Identifiable {
     var parts = 1
     var strength: [String:Int] = [:]
     var vocabularyBatch = false
+    var checkpointUnitID: String? = nil
+    var practiceOnly = false
 }
 @main struct LumaApp: App {
     @StateObject private var store = LearningStore()
@@ -86,11 +88,12 @@ struct RootView: View {
     @State private var challengeBurst = 0
     var body: some View {
         TabView(selection:$tab) {
-            NavigationStack { today }.tabItem { Label("Today",systemImage:"sun.max") }.tag(0)
-            NavigationStack { learn }.tabItem { Label("Learn",systemImage:"square.stack") }.tag(1)
-            NavigationStack { SpeakView() }.tabItem { Label("Speak",systemImage:"waveform") }.tag(2)
-            NavigationStack { explore }.tabItem { Label("Explore",systemImage:"map") }.tag(3)
-            NavigationStack { GardenView() }.tabItem { Label("Garden",systemImage:"leaf.fill") }.tag(4)
+            NavigationStack { JourneyPathView(start:start,checkpoint:startCheckpoint,review:startReview,words:startWords) }
+                .tabItem { Label("Path",systemImage:"map.fill") }.tag(0)
+            NavigationStack { PracticeHubView(review:startReview,mistakes:startMistakes,words:startWords) }
+                .tabItem { Label("Practice",systemImage:"scope") }.tag(1)
+            NavigationStack { explore }.tabItem { Label("Stories",systemImage:"book.fill") }.tag(2)
+            NavigationStack { profile }.tabItem { Label("Me",systemImage:"person.crop.circle") }.tag(3)
         }
         .fullScreenCover(item:$run) { r in LessonView(run:r).environmentObject(store).environmentObject(voice) }
         .fullScreenCover(item:$scene) { s in StoryView(scene:s.value).environmentObject(store).environmentObject(voice) }
@@ -106,90 +109,54 @@ struct RootView: View {
         let due = Array(store.due.prefix(8))
         guard !due.isEmpty else { return }
         let strengths = Dictionary(uniqueKeysWithValues:due.map { ($0.id, store.data.words[$0.id]?.interval ?? 0) })
-        run = LessonRun(title:"Review",phrases:due,review:true,strength:strengths)
+        run = LessonRun(title:"Review",phrases:due,review:true,strength:strengths,practiceOnly:true)
     }
-    var today: some View {
+    private func startCheckpoint(_ unit:Unit) {
+        guard store.data.units.contains(unit.id) else { return }
+        let units=Curriculum.levelUnits(store.preferredCourse)
+        let previous:Unit?=units.firstIndex(where: { $0.id==unit.id }).flatMap { $0>0 ? units[$0-1] : nil }
+        let current=Array(unit.phrases.shuffled().prefix(6))
+        let other=Array((previous?.phrases ?? []).filter { (store.data.words[$0.id]?.correct ?? 0)>0 }.shuffled().prefix(2))
+        let phrases=current+other
+        guard !phrases.isEmpty else { return }
+        let strength=Dictionary(uniqueKeysWithValues:phrases.map { ($0.id,store.data.words[$0.id]?.interval ?? 0) })
+        run=LessonRun(title:"Checkpoint · "+unit.title,phrases:phrases,review:true,strength:strength,checkpointUnitID:unit.id)
+    }
+    private func startMistakes() {
+        let phrases=Array(store.mistakes.prefix(8))
+        guard !phrases.isEmpty else { return }
+        let strength=Dictionary(uniqueKeysWithValues:phrases.map { ($0.id,store.data.words[$0.id]?.interval ?? 0) })
+        run=LessonRun(title:"Mistake practice",phrases:phrases,review:true,strength:strength,practiceOnly:true)
+    }
+    private func startWords() {
+        guard let index=CourseLevel.allCases.firstIndex(of:store.preferredCourse) else { return }
+        let batch=Array(LexiconBank.bands[index].filter { store.data.lexiconIntroduced?.contains($0.id) != true }.prefix(6))
+        guard !batch.isEmpty else { return }
+        run=LessonRun(title:"Word trail · "+store.preferredCourse.rawValue,phrases:batch.map(\.phrase),vocabularyBatch:true)
+    }
+    var profile: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:22) {
+            VStack(alignment:.leading,spacing:16) {
                 HStack {
-                    HStack(spacing:4) {
-                        Text("luma.").font(.system(size:35,weight:.heavy,design:.rounded)).tracking(-2).foregroundStyle(Color.luma)
-                        Image(systemName:"sparkle").foregroundStyle(Color.softLuma).font(.title3)
-                    }.accessibilityLabel("Luma")
-                    Spacer()
-                    Button { settings = true } label: {
-                        Image(systemName:"gearshape").font(.title3).padding(12).background(Color.panel,in:Circle())
-                    }.accessibilityLabel("Settings")
+                    SectionHeading(title:"Mi perfil",detail:"A little better every day.")
+                    Button { settings=true } label: { Image(systemName:"gearshape").font(.title2).padding(12).background(Color.panel,in:Circle()) }.accessibilityLabel("Settings")
                 }
-                SectionHeading(title:"¡Hola!",detail:store.todayXP == 0 && store.data.xp > 0 ? "Welcome back. Every return is a fresh start." : "A little better, every day.")
-                VStack(spacing:18) {
-                    ZStack {
-                        Circle().stroke(Color.lavender,lineWidth:16)
-                        Circle().trim(from:0,to:min(1,Double(store.todayXP)/Double(max(goal,1))))
-                            .stroke(AngularGradient(colors:[.softLuma,.luma,.softLuma],center:.center),style:StrokeStyle(lineWidth:16,lineCap:.round))
-                            .rotationEffect(.degrees(-90)).animation(.easeInOut,value:store.todayXP)
-                        VStack(spacing:4) {
-                            Image(systemName:store.todayXP >= goal ? "checkmark.seal.fill" : "sparkle").font(.title2).foregroundStyle(Color.luma)
-                            Text("\(store.todayXP)").font(.system(size:48,weight:.bold,design:.rounded)).monospacedDigit()
-                            Text("of \(goal) XP today").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }.frame(width:190,height:190).padding(8)
-                    Text(store.todayXP >= goal ? "Daily goal complete!" : "Your daily goal").font(.headline)
-                    LumaButton(title:store.next == nil ? "Practice again" : "Continue learning") {
-                        start(store.next ?? Curriculum.units[0])
-                    }
-                }.padding(22).background(Color.lavender,in:RoundedRectangle(cornerRadius:30))
-                    .accessibilityElement(children:.contain)
                 HStack(spacing:12) {
-                    stat("flame", "\(store.streak)", "Day streak")
-                    stat("sparkles", "\(store.data.xp)", "Total XP")
+                    stat("flame.fill","\(store.streak)","Day streak")
+                    stat("bolt.fill","\(store.data.xp)","Total XP")
                 }
-                NavigationLink { CollectionScreen() } label: {
-                    HStack(spacing:16) {
-                        LumaCrystal(stage:store.crystalStage,size:65)
-                        VStack(alignment:.leading,spacing:5) {
-                            Text(store.crystalName).font(.title3.bold())
-                            Text("\(store.crystalCount) crystals · Level \(store.level)").font(.subheadline).foregroundStyle(.secondary)
-                            Text("View your collection").font(.caption.bold()).foregroundStyle(Color.luma)
-                        }
-                        Spacer()
-                        Image(systemName:"chevron.right").foregroundStyle(Color.luma)
-                    }.padding(15).frame(maxWidth:.infinity,alignment:.leading).background(Color.lavender,in:RoundedRectangle(cornerRadius:22))
-                }.buttonStyle(.plain)
-                Button { tab=4 } label:{ GardenPreviewCard() }.buttonStyle(.plain)
-                NavigationLink { ProgressViewScreen() } label:{ Tile(symbol:"chart.bar.xaxis",title:"Your progress",subtitle:"Mastery, milestones and learning history") }.buttonStyle(.plain)
-                SectionHeading(title:"Challenges",detail:"Optional goals. No penalties if you take a break.")
+                NavigationLink { ProgressViewScreen() } label: { Tile(symbol:"chart.bar.xaxis",title:"Progress",subtitle:"Learning history and mastery") }.buttonStyle(.plain)
+                NavigationLink { GardenView() } label: { GardenPreviewCard() }.buttonStyle(.plain)
+                NavigationLink { CollectionScreen() } label: { Tile(symbol:"sparkles",title:"Collection",subtitle:"\(store.crystalCount) crystals · Level \(store.level)") }.buttonStyle(.plain)
+                SectionHeading(title:"Challenges")
                 ChallengeCard(title:"Daily practice",subtitle:"Earn your chosen daily XP goal",value:store.todayXP,target:goal,claimed:store.hasClaimed(store.dayChallengeID)) {
-                    if store.claim(store.dayChallengeID,goal:goal) { challengeBurst += 1; showingChallengeReward = true; Feedback.success(.mastery) }
+                    if store.claim(store.dayChallengeID,goal:goal) { Feedback.success(.mastery) }
                 }
-                ChallengeCard(title:"Weekly explorer",subtitle:"Complete three lesson sessions this week",value:store.weeklyLessons,target:3,claimed:store.hasClaimed(store.weekChallengeID)) {
-                    if store.claim(store.weekChallengeID,goal:goal) { challengeBurst += 1; showingChallengeReward = true; Feedback.success(.mastery) }
+                ChallengeCard(title:"Weekly explorer",subtitle:"Complete three sessions this week",value:store.weeklyLessons,target:3,claimed:store.hasClaimed(store.weekChallengeID)) {
+                    if store.claim(store.weekChallengeID,goal:goal) { Feedback.success(.mastery) }
                 }
-                SectionHeading(title:"Your next step")
-                NavigationLink { VocabularyPath() } label:{
-                    Tile(symbol:"text.book.closed",title:"Grow your vocabulary",subtitle:"\(store.lexiconIntroducedCount.formatted()) of \(LexiconBank.entries.count.formatted()) words introduced")
-                }.buttonStyle(.plain)
-                if !store.due.isEmpty {
-                    Button { startReview() } label: {
-                        Tile(symbol:"arrow.clockwise",title:"Review time",subtitle:"\(store.due.count) phrases ready to practice")
-                    }.buttonStyle(.plain)
-                }
-                if let next = store.next {
-                    Button { start(next) } label: { Tile(symbol:next.symbol,title:next.title,subtitle:next.subtitle) }.buttonStyle(.plain)
-                } else {
-                    Button { tab = 3 } label: { Tile(symbol:"map",title:"Explore Mexico City",subtitle:"Put your Spanish to work") }.buttonStyle(.plain)
-                }
-            }.padding(22)
-        }.toolbar(.hidden,for:.navigationBar)
-        .sheet(isPresented:$showingChallengeReward) {
-            VStack(spacing:20) {
-                ZStack { LumaCrystal(stage:store.crystalStage,size:140); RewardBurst(token:challengeBurst,large:true) }
-                Text("Crystal unlocked!").font(.largeTitle.bold())
-                Text("+25 XP").font(.title.bold()).foregroundStyle(Color.luma)
-                Text("Your consistent practice earned this reward.").foregroundStyle(.secondary).multilineTextAlignment(.center)
-                LumaButton(title:"Collect",icon:"checkmark") { showingChallengeReward = false }
-            }.padding(28).presentationDetents([.medium,.large])
-        }
+            }.padding(20)
+        }.navigationTitle("Me").navigationBarTitleDisplayMode(.inline)
     }
     func stat(_ symbol:String,_ value:String,_ label:String) -> some View {
         VStack(alignment:.leading,spacing:8) {
@@ -197,56 +164,6 @@ struct RootView: View {
             Text(value).font(.system(.title2,design:.rounded,weight:.bold))
             Text(label).font(.subheadline).foregroundStyle(.secondary)
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(Color.panel,in:RoundedRectangle(cornerRadius:20))
-    }
-    var learn: some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:15) {
-                SectionHeading(title:"Your learning path",detail:"Start at any level, from A1 through advanced C2 practice.")
-                if !store.due.isEmpty {
-                    Button { startReview() } label: {
-                        Tile(symbol:"arrow.clockwise",title:"Practice review",subtitle:"\(store.due.count) phrases due")
-                    }.buttonStyle(.plain)
-                }
-                NavigationLink { VocabularyPath() } label:{
-                    Tile(symbol:"text.book.closed",title:"10,000+ vocabulary path",subtitle:"Six bands · short sessions · adaptive recall")
-                }.buttonStyle(.plain)
-                NavigationLink { ReadingLibrary() } label: {
-                    Tile(symbol:"headphones",title:"Read & listen",subtitle:"Graded stories and comprehension")
-                }.buttonStyle(.plain)
-                NavigationLink { GrammarGuide() } label: {
-                    Tile(symbol:"book.closed",title:"Grammar reference",subtitle:"Conjugation patterns and key rules")
-                }.buttonStyle(.plain)
-                NavigationLink { PlacementCheck() } label:{
-                    Tile(symbol:"checklist",title:"Find your starting level",subtitle:"18-question placement check")
-                }.buttonStyle(.plain)
-                NavigationLink { ExpressionLibrary() } label:{
-                    Tile(symbol:"pencil.and.outline",title:"Speak & write freely",subtitle:"Open-ended prompts and self-review")
-                }.buttonStyle(.plain)
-                SectionHeading(title:"Skill path")
-                ForEach(CourseLevel.allCases) { level in
-                    let units = Curriculum.levelUnits(level)
-                    let count = units.filter { store.data.units.contains($0.id) }.count
-                    NavigationLink {
-                        LevelCourseScreen(level:level,start:start)
-                    } label: {
-                        HStack(spacing:14) {
-                            ZStack {
-                                Circle().stroke(Color.lavender,lineWidth:6)
-                                Circle().trim(from:0,to:CGFloat(count)/CGFloat(max(1,units.count))).stroke(Color.luma,style:StrokeStyle(lineWidth:6,lineCap:.round)).rotationEffect(.degrees(-90))
-                                Text(level.rawValue).font(.headline).foregroundStyle(Color.luma)
-                            }.frame(width:62,height:62)
-                            VStack(alignment:.leading,spacing:5) {
-                                Text(level.name).font(.headline)
-                                Text("\(count) / \(units.count) lessons").font(.subheadline).foregroundStyle(.secondary)
-                                if store.data.preferredLevel == level.rawValue { Text("Your focus").font(.caption.bold()).foregroundStyle(Color.luma) }
-                            }
-                            Spacer()
-                            Image(systemName:"chevron.right").foregroundStyle(Color.luma)
-                        }.padding(16).background(Color.panel,in:RoundedRectangle(cornerRadius:20))
-                    }.buttonStyle(.plain)
-                }
-            }.padding(22)
-        }.navigationTitle("Learn").navigationBarTitleDisplayMode(.inline)
     }
     var explore: some View {
         ScrollView {
