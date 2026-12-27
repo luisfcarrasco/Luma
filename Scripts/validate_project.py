@@ -30,7 +30,7 @@ project=(root/'Luma.xcodeproj/project.pbxproj').read_text()
 ids=set(re.findall(r'([0-9A-F]{24}) /\* .*? \*/ =',project))
 refs=set(re.findall(r'\b[0-9A-F]{24}\b',project))
 assert refs==ids,refs-ids
-assert 'MARKETING_VERSION = 0.6.0;' in project
+assert 'MARKETING_VERSION = 0.7.0;' in project
 for f in sources:assert f in project,f
 assert 'path = Sounds;' in project
 for j in src.rglob('*.json'):json.loads(j.read_text())
@@ -64,7 +64,7 @@ assert not any('TutorView' in v or 'URLSession' in v or 'OPENAI_API_KEY' in v fo
 assert 'GardenModel.swift' in project and 'GardenView.swift' in project
 assert 'GardenSave? = nil' in sources['Progress.swift']
 assert 'gardenReview:run.review' in sources['LessonView.swift']
-assert 'CURRENT_PROJECT_VERSION = 6;' in project
+assert 'CURRENT_PROJECT_VERSION = 7;' in project
 garden_assets=list((src/'Assets.xcassets').glob('garden_*.imageset'))
 assert len(garden_assets)==18
 for asset in garden_assets:
@@ -111,3 +111,28 @@ assert 'TapSoundObserver' in sources['LumaApp.swift'] and 'var appearance = "Lig
 assert 'if ownsAudioSession' in sources['SpeakView.swift'] and 'speechActive' in sources['Rewards.swift']
 assert 'voiceStyle' in sources['Progress.swift'] and 'usesApplicationAudioSession' in sources['Progress.swift']
 print("PASS: tap waveform, lesson overview, forgiving grading, stars/shake, light default, and audio ownership references.")
+
+# Validate every authored grammar contrast against the phrase data (not just the count).
+import unicodedata
+def norm(s):
+    return ''.join(c for c in unicodedata.normalize('NFD',s.casefold()) if not unicodedata.combining(c) and c.isalnum())
+phrase_map={}
+for file in ("Curriculum.swift","AdvancedCourse.swift"):
+    current=None;index=0
+    for line in sources[file].splitlines():
+        match=re.search(r'(?:unit|advancedUnit)\("([^"]+)",',line)
+        if match: current=match.group(1);index=0
+        row=re.match(r'\s*\("([^"]+)",',line)
+        if current and row:
+            phrase_map[f"{current}-{index}"]=row.group(1);index+=1
+contrasts=re.findall(r'^\s*"([^"]+)": \("([^"]+)",\[([^]]+)\]\),',sources['LessonView.swift'],re.M)
+assert len(contrasts)==116,len(contrasts)
+for id,word,distractors in contrasts:
+    assert id in phrase_map,(id,word)
+    assert norm(word) in [norm(t) for t in phrase_map[id].split()],(id,word,phrase_map[id])
+    options=[word]+re.findall(r'"([^"]+)"',distractors)
+    assert len(set(map(norm,options)))==len(options),(id,options)
+assert 'consolidatedTopics' in sources['Progress.swift'] and 'SpiralPlanner' in sources['JourneyRules.swift']
+assert 'spiralIDs' in sources['LessonView.swift'] and 'TranslationVariants.matches' in sources['LessonView.swift']
+assert 'useTextInstead' in sources['LessonView.swift']
+print("PASS: 116 original grammar contrasts, valid targets and unique options; spiral practice and translation variants referenced.")

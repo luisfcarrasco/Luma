@@ -12,6 +12,18 @@ import Foundation
         precondition(JourneyRules.passed(correct:5,total:6))
         precondition(!JourneyRules.passed(correct:4,total:6))
         precondition(JourneyRules.accuracy(correct:5,total:6)==83)
-        print("PASS: journey sequence and checkpoint scoring")
+        precondition(JourneyRules.stage(id:"a",completed:[],learned:["a"],next:"a",consolidated:[]) == .practice)
+        precondition(JourneyRules.stage(id:"a",completed:[],learned:["a"],next:"a",consolidated:["a"]) == .checkpoint)
+        let now=Date(timeIntervalSince1970:1000)
+        let candidates=[
+            ReviewCandidate(id:"future",correct:2,interval:7,due:now.addingTimeInterval(100),mistake:false),
+            ReviewCandidate(id:"due",correct:1,interval:1,due:now.addingTimeInterval(-10),mistake:false),
+            ReviewCandidate(id:"mistake",correct:0,interval:0,due:now,mistake:true),
+            ReviewCandidate(id:"unseen",correct:0,interval:0,due:now,mistake:false)
+        ]
+        precondition(SpiralPlanner.reviewIDs(candidates,excluding:[],limit:3,now:now)==["mistake","due","future"])
+        precondition(SpiralPlanner.reviewIDs(candidates,excluding:["mistake"],limit:5,now:now,dueOnly:true)==["due"])
+        precondition(SpiralPlanner.reviewIDs(candidates,excluding:[],limit:0,now:now).isEmpty)
+        print("PASS: path, reinforcement, review priorities, exclusions and checkpoint scoring")
     }
 }
