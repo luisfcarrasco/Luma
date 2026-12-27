@@ -30,6 +30,7 @@ struct ProgressData: Codable {
     var journeyAccuracy: [String:Int]? = nil
     var mistakeIDs: Set<String>? = nil
     var practiceDays: [String:Int]? = nil
+    var consolidatedTopics:Set<String>? = nil
 }
 final class LearningStore: ObservableObject {
     @Published private(set) var data: ProgressData
@@ -48,6 +49,8 @@ final class LearningStore: ObservableObject {
             crystals.formUnion(migrated.words.filter { $0.value.interval >= 7 }.keys)
             migrated.earnedCrystals=crystals
             if migrated.journeyChecks == nil { migrated.journeyChecks = migrated.units }
+            // Grandfather topics learned before the reinforcement step was introduced.
+            if migrated.consolidatedTopics == nil { migrated.consolidatedTopics=migrated.units }
             if migrated.garden == nil {
                 var g=GardenSave()
                 g.water=migrated.words.values.filter { $0.interval >= 2 }.count
@@ -59,7 +62,7 @@ final class LearningStore: ObservableObject {
                 if decoded != nil,let raw=primary { defaults.set(raw,forKey:key+".backup") }
                 defaults.set(encoded,forKey:key)
             }
-        } else { var fresh=ProgressData(); fresh.journeyChecks=[]; data=fresh }
+        } else { var fresh=ProgressData(); fresh.journeyChecks=[]; fresh.consolidatedTopics=[]; data=fresh }
     }
     func dayKey(_ date: Date = .now) -> String {
         let parts = Calendar.current.dateComponents([.year,.month,.day], from: date)
@@ -103,7 +106,10 @@ final class LearningStore: ObservableObject {
 
     var journeyChecks:Set<String> { data.journeyChecks ?? data.units }
     var mistakes:[Phrase] {
-        (data.mistakeIDs ?? []).sorted().compactMap { StudyCatalog.byID[$0] }
+        (data.mistakeIDs ?? []).sorted { a,b in
+            let da=data.words[a]?.due ?? .distantPast,db=data.words[b]?.due ?? .distantPast
+            return da==db ? a<b : da<db
+        }.compactMap { StudyCatalog.byID[$0] }
     }
     var preferredCourse:CourseLevel {
         data.preferredLevel.flatMap { CourseLevel(rawValue:$0) } ?? .a1
@@ -111,8 +117,23 @@ final class LearningStore: ObservableObject {
     var nextJourneyUnit:Unit? {
         Curriculum.levelUnits(preferredCourse).first { !journeyChecks.contains($0.id) }
     }
+    var consolidatedTopics:Set<String> { data.consolidatedTopics ?? data.units }
+    func spiralReview(excluding:Set<String>,limit:Int,dueOnly:Bool=false)->[Phrase] {
+        let mistakes=data.mistakeIDs ?? []
+        let candidates=data.words.map { id,record in
+            ReviewCandidate(id:id,correct:record.correct,interval:record.interval,due:record.due,mistake:mistakes.contains(id))
+        }
+        return SpiralPlanner.reviewIDs(candidates,excluding:excluding,limit:limit,now:.now,dueOnly:dueOnly).compactMap { StudyCatalog.byID[$0] }
+    }
+    func finishConsolidation(_ id:String) {
+        guard data.units.contains(id) else { return }
+        var c=data;var completed=c.consolidatedTopics ?? c.units
+        completed.insert(id);c.consolidatedTopics=completed
+        var days=c.lessonDays ?? [:];days[dayKey(),default:0] += 1;c.lessonDays=days
+        commit(c)
+    }
     func finishCheckpoint(_ id:String,accuracy:Int) {
-        guard data.units.contains(id),accuracy >= 75 else { return }
+        guard data.units.contains(id),consolidatedTopics.contains(id),accuracy >= 75 else { return }
         var c=data; var checks=c.journeyChecks ?? c.units
         checks.insert(id); c.journeyChecks=checks
         var scores=c.journeyAccuracy ?? [:]; scores[id]=max(scores[id] ?? 0,accuracy); c.journeyAccuracy=scores

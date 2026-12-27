@@ -65,6 +65,8 @@ struct LessonRun: Identifiable {
     var checkpointUnitID: String? = nil
     var practiceOnly = false
     var overview:String? = nil
+    var spiralIDs:Set<String> = []
+    var consolidationUnitID:String? = nil
 }
 @main struct LumaApp: App {
     @StateObject private var store = LearningStore()
@@ -90,7 +92,7 @@ struct RootView: View {
     @State private var challengeBurst = 0
     var body: some View {
         TabView(selection:$tab) {
-            NavigationStack { JourneyPathView(start:start,checkpoint:startCheckpoint,review:startReview,words:startWords) }
+            NavigationStack { JourneyPathView(start:start,consolidate:startConsolidation,checkpoint:startCheckpoint,review:startReview,words:startWords,story:{ scene=CurriculumScene(value:$0) }) }
                 .tabItem { Label("Path",systemImage:"map.fill") }.tag(0)
             NavigationStack { PracticeHubView(review:startReview,mistakes:startMistakes,words:startWords) }
                 .tabItem { Label("Practice",systemImage:"scope") }.tag(1)
@@ -105,20 +107,33 @@ struct RootView: View {
         let total = max(1,(unit.phrases.count+5)/6)
         let part = store.nextPart(unit)
         let slice = Array(unit.phrases.dropFirst(part*6).prefix(6))
-        run = LessonRun(title:unit.title + (total > 1 ? " · \(part+1)/\(total)" : ""),phrases:slice,unitID:unit.id,part:part,parts:total,overview:unit.subtitle)
+        let older=store.spiralReview(excluding:Set(unit.phrases.map(\.id)),limit:2)
+        let all=slice+older
+        let strengths=Dictionary(uniqueKeysWithValues:all.map { ($0.id,store.data.words[$0.id]?.interval ?? 0) })
+        run = LessonRun(title:unit.title + (total > 1 ? " · \(part+1)/\(total)" : ""),phrases:all,unitID:unit.id,part:part,parts:total,strength:strengths,overview:unit.subtitle,spiralIDs:Set(older.map(\.id)))
     }
     private func startReview() {
-        let due = Array(store.due.prefix(8))
+        let due = store.spiralReview(excluding:[],limit:8,dueOnly:true)
         guard !due.isEmpty else { return }
         let strengths = Dictionary(uniqueKeysWithValues:due.map { ($0.id, store.data.words[$0.id]?.interval ?? 0) })
         run = LessonRun(title:"Review",phrases:due,review:true,strength:strengths,practiceOnly:true)
     }
-    private func startCheckpoint(_ unit:Unit) {
+    private func startConsolidation(_ unit:Unit) {
         guard store.data.units.contains(unit.id) else { return }
-        let units=Curriculum.levelUnits(store.preferredCourse)
-        let previous:Unit?=units.firstIndex(where: { $0.id==unit.id }).flatMap { $0>0 ? units[$0-1] : nil }
+        let weak=unit.phrases.sorted { a,b in
+            let av=store.data.words[a.id]?.interval ?? 0,bv=store.data.words[b.id]?.interval ?? 0
+            return av==bv ? a.id<b.id : av<bv
+        }
+        let focus=Array(weak.prefix(8))
+        let older=store.spiralReview(excluding:Set(unit.phrases.map(\.id)),limit:2)
+        let all=focus+older
+        let strengths=Dictionary(uniqueKeysWithValues:all.map { ($0.id,store.data.words[$0.id]?.interval ?? 0) })
+        run=LessonRun(title:"Strengthen · "+unit.title,phrases:all,review:true,strength:strengths,overview:"Recall what you learned with harder questions. A little older material returns, too.",spiralIDs:Set(older.map(\.id)),consolidationUnitID:unit.id)
+    }
+    private func startCheckpoint(_ unit:Unit) {
+        guard store.data.units.contains(unit.id),store.consolidatedTopics.contains(unit.id) else { return }
         let current=Array(unit.phrases.shuffled().prefix(6))
-        let other=Array((previous?.phrases ?? []).filter { (store.data.words[$0.id]?.correct ?? 0)>0 }.shuffled().prefix(2))
+        let other=store.spiralReview(excluding:Set(unit.phrases.map(\.id)),limit:2)
         let phrases=current+other
         guard !phrases.isEmpty else { return }
         let strength=Dictionary(uniqueKeysWithValues:phrases.map { ($0.id,store.data.words[$0.id]?.interval ?? 0) })
@@ -134,7 +149,11 @@ struct RootView: View {
         guard let index=CourseLevel.allCases.firstIndex(of:store.preferredCourse) else { return }
         let batch=Array(LexiconBank.bands[index].filter { store.data.lexiconIntroduced?.contains($0.id) != true }.prefix(6))
         guard !batch.isEmpty else { return }
-        run=LessonRun(title:"Word trail · "+store.preferredCourse.rawValue,phrases:batch.map(\.phrase),vocabularyBatch:true)
+        let focus=batch.map(\.phrase)
+        let older=store.spiralReview(excluding:Set(focus.map(\.id)),limit:2)
+        let all=focus+older
+        let strengths=Dictionary(uniqueKeysWithValues:all.map { ($0.id,store.data.words[$0.id]?.interval ?? 0) })
+        run=LessonRun(title:"Word trail · "+store.preferredCourse.rawValue,phrases:all,strength:strengths,vocabularyBatch:true,spiralIDs:Set(older.map(\.id)))
     }
     var profile: some View {
         ScrollView {

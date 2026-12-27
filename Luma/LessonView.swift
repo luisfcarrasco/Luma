@@ -1,10 +1,131 @@
 import SwiftUI
 
+private enum GrammarContrast {
+    static let items:[String:(word:String,distractors:[String])] = [
+        "articles-0": ("El",["La", "Los", "Las"]),
+        "articles-1": ("La",["El", "Los", "Las"]),
+        "articles-2": ("Los",["El", "La", "Las"]),
+        "articles-3": ("Las",["Los", "La", "El"]),
+        "articles-4": ("Un",["Una", "Unos", "Unas"]),
+        "articles-5": ("Una",["Un", "Unas", "Unos"]),
+        "ser-0": ("soy",["eres", "es", "somos"]),
+        "ser-1": ("eres",["soy", "es", "son"]),
+        "ser-2": ("es",["soy", "eres", "somos"]),
+        "ser-3": ("Somos",["Son", "Soy", "Eres"]),
+        "ser-4": ("son",["soy", "es", "somos"]),
+        "estar-0": ("Estoy",["Estamos", "Están", "Estás"]),
+        "estar-1": ("Estás",["Estoy", "Está", "Están"]),
+        "estar-2": ("está",["estoy", "están", "estamos"]),
+        "estar-3": ("Estamos",["Estoy", "Están", "Estás"]),
+        "estar-4": ("están",["está", "estamos", "estoy"]),
+        "presentar-0": ("Trabajo",["Trabajas", "Trabajamos", "Trabajan"]),
+        "presentar-1": ("Hablas",["Hablo", "Habla", "Hablan"]),
+        "presentar-2": ("compra",["compro", "compras", "compran"]),
+        "presentar-3": ("Estudiamos",["Estudio", "Estudias", "Estudian"]),
+        "presentar-4": ("trabajan",["trabaja", "trabajamos", "trabajo"]),
+        "presenter-0": ("Como",["Comes", "Comen", "Comemos"]),
+        "presenter-1": ("Bebes",["Bebo", "Bebe", "Bebemos"]),
+        "presenter-2": ("Lee",["Leo", "Lees", "Leen"]),
+        "presenter-3": ("Vivimos",["Vivo", "Vives", "Viven"]),
+        "presenter-4": ("Escriben",["Escribe", "Escribo", "Escribimos"]),
+        "family-1": ("Mis",["Mi", "Tu", "Nuestra"]),
+        "family-3": ("Nuestra",["Nuestro", "Nuestros", "Nuestras"]),
+        "family-4": ("divertidas",["divertido", "divertida", "divertidos"]),
+        "tener-0": ("Tengo",["Tienes", "Tiene", "Tenemos"]),
+        "tener-2": ("Tienes",["Tengo", "Tenemos", "Tienen"]),
+        "tener-3": ("Tenemos",["Tengo", "Tiene", "Tienen"]),
+        "tener-4": ("que",["por", "para", "con"]),
+        "ir-0": ("al",["a", "del", "en"]),
+        "ir-1": ("Vas",["Voy", "Va", "Van"]),
+        "ir-2": ("Vamos",["Voy", "Vas", "Van"]),
+        "ir-3": ("Van",["Va", "Voy", "Vamos"]),
+        "want-3": ("gustan",["gusta", "gustamos", "gustas"]),
+        "want-4": ("gusta",["gustan", "gusto", "gustamos"]),
+        "reflexive-0": ("Me",["Te", "Se", "Nos"]),
+        "reflexive-1": ("Te",["Me", "Se", "Nos"]),
+        "reflexive-3": ("Nos",["Me", "Te", "Se"]),
+        "hay-0": ("Hay",["Está", "Están", "Soy"]),
+        "hay-2": ("está",["hay", "están", "estamos"]),
+        "object-0": ("Lo",["La", "Los", "Las"]),
+        "object-1": ("La",["Lo", "Los", "Las"]),
+        "object-2": ("Los",["Lo", "La", "Las"]),
+        "preterite-0": ("trabajé",["trabajo", "trabajaba", "trabajaste"]),
+        "preterite-1": ("Compraste",["Compré", "Compras", "Compraron"]),
+        "preterite-2": ("llegó",["llega", "llegaste", "llegaron"]),
+        "preterite-3": ("Comí",["Como", "Comiste", "Comieron"]),
+        "preterite-5": ("escribieron",["escribimos", "escriben", "escribió"]),
+        "pastirregular-0": ("Fui",["Voy", "Fue", "Fueron"]),
+        "pastirregular-1": ("Hice",["Hago", "Hizo", "Hicieron"]),
+        "pastirregular-2": ("Tuve",["Tengo", "Tuvo", "Tuvieron"]),
+        "imperfect-1": ("Vivíamos",["Vivimos", "Vivían", "Vivías"]),
+        "imperfect-3": ("Estudiabas",["Estudias", "Estudiaba", "Estudiaban"]),
+        "imperfect-4": ("Iban",["Van", "Iba", "Íbamos"]),
+        "comparison-0": ("que",["como", "de", "para"]),
+        "comparison-2": ("como",["que", "para", "por"]),
+        "comparison-5": ("tantas",["tanto", "tantos", "tan"]),
+        "commands-2": ("hables",["habla", "hablar", "hablo"]),
+        "commands-4": ("Pase",["Pasar", "Paso", "Pasan"]),
+        "porpara-0": ("por",["para", "a", "de"]),
+        "porpara-1": ("para",["por", "de", "con"]),
+        "porpara-3": ("por",["para", "a", "de"]),
+        "porpara-4": ("para",["por", "en", "de"]),
+        "porpara-5": ("por",["para", "a", "con"]),
+        "future-0": ("Trabajaré",["Trabajo", "Trabajaría", "Trabajaremos"]),
+        "future-1": ("Llegarás",["Llegaré", "Llegaron", "Llegaría"]),
+        "future-2": ("Viviremos",["Vivirán", "Vivíamos", "Vivirá"]),
+        "future-3": ("Tendré",["Tengo", "Tendría", "Tendrán"]),
+        "perfect-1": ("Has",["He", "Ha", "Han"]),
+        "perfect-2": ("Hemos",["He", "Ha", "Han"]),
+        "perfect-3": ("Han",["He", "Has", "Hemos"]),
+        "perfect-5": ("escrito",["escribo", "escribir", "escribía"]),
+        "conditional-0": ("gustaría",["gustan", "gustarás", "gustaríamos"]),
+        "conditional-2": ("viajaría",["viajo", "viajaré", "viajábamos"]),
+        "conditional-3": ("Tendríamos",["Tendremos", "Tienen", "Tuve"]),
+        "subjunctive-0": ("estés",["estás", "estar", "estoy"]),
+        "subjunctive-1": ("vengas",["vienes", "venir", "vengo"]),
+        "subjunctive-2": ("estudies",["estudias", "estudiar", "estudio"]),
+        "subjunctive-3": ("sea",["es", "ser", "son"]),
+        "subjunctive-4": ("haga",["hace", "hacer", "hacen"]),
+        "subjunctive-5": ("llegue",["llega", "llegar", "llegan"]),
+        "passive_se-0": ("venden",["vende", "vendemos", "vendes"]),
+        "passive_se-1": ("trabaja",["trabajan", "trabajamos", "trabajas"]),
+        "passive_se-2": ("olvidaron",["olvidó", "olvidas", "olvidamos"]),
+        "relative-3": ("cuyas",["cuyo", "cuya", "cuyos"]),
+        "relative-4": ("estén",["están", "estar", "estamos"]),
+        "register-3": ("tenga",["tengo", "tener", "tenemos"]),
+        "subtle_subj-0": ("sepa",["sabe", "saber", "supieron"]),
+        "subtle_subj-1": ("sea",["es", "ser", "son"]),
+        "subtle_subj-2": ("quiera",["quiero", "querer", "quieren"]),
+        "subtle_subj-3": ("parezca",["parece", "parecer", "parecen"]),
+        "subtle_subj-5": ("haya",["ha", "haber", "han"]),
+        "reported_speech-0": ("llegaría",["llegará", "llegó", "llegaba"]),
+        "reported_speech-1": ("esperáramos",["esperamos", "esperaremos", "esperan"]),
+        "reported_speech-2": ("había",["ha", "habrá", "hay"]),
+        "reported_speech-5": ("revisáramos",["revisamos", "revisaremos", "revisan"]),
+        "concession-1": ("insistas",["insistes", "insistir", "insisten"]),
+        "concession-2": ("sabiendas",["conocido", "ignorado", "saber"]),
+        "concession-4": ("agravó",["mejoró", "resolvió", "evitó"]),
+        "evidence-1": ("sea",["es", "ser", "son"]),
+        "evidence-2": ("falta",["favor", "medio", "pesar"]),
+        "evidence-3": ("pendiente",["exenta", "libre", "firme"]),
+        "evidence-4": ("matizar",["negar", "exagerar", "omitir"]),
+        "hedging-1": ("ocurra",["ocurre", "ocurren", "ocurrir"]),
+        "professional-1": ("supeditada",["ajena", "contraria", "anterior"]),
+        "professional-2": ("consta",["duda", "olvida", "niega"]),
+        "emotion-5": ("escucharan",["escucharon", "escuchan", "escuchar"]),
+        "science-1": ("causalidad",["casualidad", "incertidumbre", "coincidencia"]),
+        "rhetoric-5": ("Valga",["Vale", "Valer", "Valen"]),
+        "polysemy-0": ("fallo",["testimonio", "demanda", "apelación"]),
+        "polysemy-5": ("paliar",["agravar", "ignorar", "provocar"]),
+        "irony-5": ("avisaras",["avisas", "avisar", "avisarán"]),
+    ]
+}
+
 struct Exercise: Identifiable {
     enum Kind: Equatable { case meaning, reverse, listen, build, write, dictation, cloze, match, speak }
     let id=UUID()
     let phrase:Phrase
-    let kind:Kind
+    var kind:Kind
     var options:[String]=[]
     var immersion=false
     var pairs:[Phrase]=[]
@@ -19,66 +140,85 @@ struct Exercise: Identifiable {
             let meaning=immersion ? (p.gloss ?? p.english) : p.english
             let lex=LexiconBank.byID[p.id]
             let candidatePool=items+Curriculum.all
+            let localTranslations=items.filter { $0.id != p.id }.compactMap { immersion ? $0.gloss : $0.english }.filter { normalized($0) != normalized(meaning) }
             let translations:[String]=lex.map { LexiconBank.distractors($0) } ?? Array(Set(candidatePool.compactMap { q -> String? in
                 let value=immersion ? q.gloss : q.english
                 return value == meaning ? nil : value
             })).shuffled()
             let spanishPool:[String]=lex.map { entry in Array((LexiconBank.posPools[entry.pos] ?? LexiconBank.entries).filter { $0.id != entry.id && $0.band == entry.band && $0.meaning != entry.meaning && !entry.more.contains($0.meaning) && !$0.more.contains(entry.meaning) }.shuffled().prefix(8)).map(\.word) } ?? candidatePool.filter { $0.id != p.id && normalized($0.english) != normalized(p.english) }.shuffled().map(\.spanish)
-            let spanishOptions=([p.spanish]+Array(Set(spanishPool.filter { normalized($0) != normalized(p.spanish) }).shuffled().prefix(3))).shuffled()
+            let spanishOptions=([p.spanish]+Array(Set(spanishPool.filter { !TranslationVariants.matches($0,expected:p.spanish,id:p.id) }).shuffled().prefix(3))).shuffled()
             switch kind {
             case .meaning,.listen:
-                return Exercise(phrase:p,kind:kind,options:([meaning]+Array(Set(translations.filter { normalized($0) != normalized(meaning) }).shuffled().prefix(3))).shuffled(),immersion:immersion)
+                var distractors:[String]=[]
+                let nearby:[String]=lex == nil ? localTranslations.shuffled() : []
+                for value in nearby+translations.shuffled() {
+                    if normalized(value) != normalized(meaning) && !distractors.contains(where:{ normalized($0)==normalized(value) }) {
+                        distractors.append(value)
+                    }
+                    if distractors.count==3 { break }
+                }
+                return Exercise(phrase:p,kind:kind,options:([meaning]+distractors).shuffled(),immersion:immersion)
             case .reverse:
                 return Exercise(phrase:p,kind:kind,options:spanishOptions,immersion:immersion)
             case .cloze:
-                let tokens=p.spanish.split(separator:" ").map(String.init)
-                guard tokens.count>=3 else { return make(p,.reverse) }
-                let candidates=tokens.indices.filter { normalized(tokens[$0]).count>2 }
-                guard let index=candidates.last else { return make(p,.reverse) }
-                let answer=tokens[index]
-                var gap=tokens;gap[index]="_____"
-                let wrong=Array(Set(candidatePool.flatMap { $0.spanish.split(separator:" ").map(String.init) }.filter { normalized($0).count>2 && normalized($0) != normalized(answer) })).shuffled().prefix(3)
-                return Exercise(phrase:p,kind:.cloze,options:([answer]+Array(wrong)).shuffled(),immersion:immersion,gap:gap.joined(separator:" "),missing:answer)
+                // Only authored contrasts are used; unrelated random words do not teach grammar.
+                guard let contrast=GrammarContrast.items[p.id] else { return make(p,.reverse) }
+                var gap=p.spanish.split(separator:" ").map(String.init)
+                guard let index=gap.firstIndex(where:{normalized($0)==normalized(contrast.word)}) else { return make(p,.reverse) }
+                gap[index]="_____"
+                let wrong=contrast.distractors.filter { normalized($0) != normalized(contrast.word) }
+                return Exercise(phrase:p,kind:.cloze,options:([contrast.word]+wrong).shuffled(),immersion:immersion,gap:gap.joined(separator:" "),missing:contrast.word)
             case .build:
                 if p.spanish.split(separator:" ").count<2 { return make(p,.reverse) }
                 return Exercise(phrase:p,kind:kind,immersion:immersion)
             default:return Exercise(phrase:p,kind:kind,immersion:immersion)
             }
         }
-        if run.review {
-            return items.enumerated().map { i,p in
-                let interval=run.strength[p.id] ?? 0
-                if run.checkpointUnitID != nil {
-                    let kinds:[Kind]=[.reverse,.listen,.build,.cloze,.write,.dictation]
-                    return make(p,kinds[i%kinds.count])
-                }
-                if interval>=4 { return make(p,i%2==0 ? .dictation : .write) }
-                if interval>=1 { return make(p,i%2==0 ? .listen : .reverse) }
-                return make(p,i%2==0 ? .meaning : .build)
+        func reviewQuestion(_ p:Phrase,_ i:Int)->Exercise {
+            let interval=run.strength[p.id] ?? 0
+            if run.checkpointUnitID != nil || run.consolidationUnitID != nil {
+                let kinds:[Kind]=[.reverse,.listen,.build,.cloze,.write,.dictation]
+                if GrammarContrast.items[p.id] != nil && i%2==0 { return make(p,.cloze) }
+                return make(p,kinds[i%kinds.count])
             }
+            if interval>=4 { return make(p,i%2==0 ? .dictation : .write) }
+            if interval>=1 {
+                if GrammarContrast.items[p.id] != nil && i%2==0 { return make(p,.cloze) }
+                return make(p,i%2==0 ? .listen : .reverse)
+            }
+            return make(p,i%2==0 ? .meaning : .build)
         }
-        // Every lesson begins with a single overview, followed by real questions.
-        // Introduce meaning through guided recognition, then revisit items after an intervening question.
+        let focus=items.filter { !run.spiralIDs.contains($0.id) }
+        let older=items.filter { run.spiralIDs.contains($0.id) }
+        if run.review {
+            var plan=focus.enumerated().map { reviewQuestion($0.element,$0.offset) }
+            for (i,p) in older.enumerated() { plan.insert(reviewQuestion(p,i),at:min(plan.count,(i+1)*3)) }
+            return plan
+        }
+        guard !focus.isEmpty else { return items.enumerated().map { reviewQuestion($0.element,$0.offset) } }
+        // Guided recognition, effortful recall, and spaced retrieval of earlier topics.
         var result:[Exercise]=[]
         let kinds:[Kind]=[.reverse,.listen,.build,.meaning,.cloze,.write]
-        for (i,p) in items.enumerated() {
-            result.append(make(p,.meaning))
-            if i>=1 {
-                let previous=i-1
-                result.append(make(items[previous],kinds[previous%kinds.count]))
-            }
+        func followup(_ p:Phrase,_ i:Int)->Exercise {
+            if GrammarContrast.items[p.id] != nil && i%2==0 { return make(p,.cloze) }
+            return make(p,kinds[i%kinds.count])
         }
-        if let last=items.last { result.append(make(last,kinds[(items.count-1)%kinds.count])) }
+        for (i,p) in focus.enumerated() {
+            result.append(make(p,.meaning))
+            if i>=1 { result.append(followup(focus[i-1],i-1)) }
+        }
+        if let last=focus.last { result.append(followup(last,focus.count-1)) }
+        for (i,p) in older.enumerated() { result.insert(reviewQuestion(p,i),at:min(result.count,(i+1)*4)) }
         var distinct:[Phrase]=[];var english=Set<String>();var spanish=Set<String>()
-        for p in items where !english.contains(normalized(p.english)) && !spanish.contains(normalized(p.spanish)) {
+        for p in focus where !english.contains(normalized(p.english)) && !spanish.contains(normalized(p.spanish)) {
             distinct.append(p); english.insert(normalized(p.english));spanish.insert(normalized(p.spanish))
         }
         if distinct.count>=3 {
             result.append(Exercise(phrase:distinct[0],kind:.match,pairs:Array(distinct.prefix(3))))
         }
         // Extra retrieval tasks provide a mix of listening, recall and speech.
-        if let first=items.first { result.append(make(first,.dictation)) }
-        if let last=items.last,items.count>1 { result.append(make(last,.speak)) }
+        if let first=focus.first { result.append(make(first,.dictation)) }
+        if let last=focus.last,focus.count>1 { result.append(make(last,.speak)) }
         return result
     }
 }
@@ -211,7 +351,7 @@ struct LessonView:View {
             }.font(.caption.weight(.bold)).padding(.horizontal,20).padding(.bottom,8)
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
-                    Text(run.title).font(.caption.weight(.semibold)).foregroundStyle(Color.luma)
+                    Text(run.spiralIDs.contains(exercise.phrase.id) ? "Quick review · from earlier lessons" : run.title).font(.caption.weight(.semibold)).foregroundStyle(Color.luma)
                     Text(instruction).font(.system(.title2,design:.rounded,weight:.heavy))
                     prompt
                     response
@@ -249,6 +389,9 @@ struct LessonView:View {
             VStack(spacing:12) {
                 Image(systemName:"waveform.circle.fill").font(.system(size:65)).foregroundStyle(Color.luma)
                 audioButtons
+                if result == nil {
+                    Button("Can’t listen right now? Use text") { useTextInstead() }.font(.caption.bold())
+                }
             }.frame(maxWidth:.infinity).padding(18).background(Color.lavender,in:RoundedRectangle(cornerRadius:20))
         case .meaning:
             Text(exercise.phrase.spanish).font(.system(.title,design:.rounded,weight:.bold)).frame(maxWidth:.infinity,alignment:.leading).padding(18).background(Color.lavender,in:RoundedRectangle(cornerRadius:19))
@@ -310,7 +453,7 @@ struct LessonView:View {
     private var writingField:some View {
         VStack(alignment:.leading,spacing:7) {
             TextField("Type in Spanish…",text:$typed,axis:.vertical).lineLimit(2...5).textInputAutocapitalization(.never).autocorrectionDisabled().padding(16).frame(minHeight:90,alignment:.topLeading).background(Color.panel,in:RoundedRectangle(cornerRadius:18)).disabled(result != nil)
-            if exercise.kind == .write || writingInstead { Text("Recall the studied model. Other valid translations may differ.").font(.caption).foregroundStyle(.secondary) }
+            if exercise.kind == .write || writingInstead { Text("Recall the Spanish expression. Common accepted variations are recognized when available.").font(.caption).foregroundStyle(.secondary) }
             Text("Accents and capitalization are optional.").font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -366,7 +509,7 @@ struct LessonView:View {
                         Text(value ? rewardTitle : "Not quite — learn from this").font(.headline)
                         if exercise.kind != .match {
                             Text(exercise.phrase.spanish+" · "+exercise.meaningText).font(.subheadline)
-                            if !value { Text(exercise.phrase.note).font(.caption) }
+                            if !value || exercise.kind == .cloze { Text(exercise.phrase.note).font(.caption) }
                             if value && spellingReminder { Text("Correct! Notice the Spanish spelling above.").font(.caption) }
                         } else { Text("All pairs matched").font(.subheadline) }
                         if value { Text(rewardSubtitle).font(.caption.weight(.semibold)) }
@@ -416,6 +559,13 @@ struct LessonView:View {
             record(p,correct:false,first:false,schedule:false)
         }
     }
+    private func useTextInstead() {
+        voice.stop();speech.clear()
+        var replacement=exercise
+        replacement.kind=exercise.kind == .listen ? .meaning : .write
+        exercises[index]=replacement
+        prepare()
+    }
     private func check() {
         guard result==nil else { return }
         let p=exercise.phrase
@@ -425,7 +575,8 @@ struct LessonView:View {
         case .reverse:correct=picked==p.spanish
         case .cloze:correct=picked==exercise.missing
         case .build:correct=normalized(chosen.map{tokens[$0]}.joined(separator:" "))==normalized(p.spanish)
-        case .dictation,.write:correct=SpanishAnswers.matches(typed,p.spanish)
+        case .dictation:correct=SpanishAnswers.matches(typed,p.spanish)
+        case .write:correct=TranslationVariants.matches(typed,expected:p.spanish,id:p.id)
         case .speak:correct=SpanishAnswers.matches(writingInstead ? typed : speech.transcript,p.spanish)
         default:return
         }
@@ -435,12 +586,15 @@ struct LessonView:View {
         if first { firstTotal += 1;if correct { firstCorrect += 1 } }
         record(p,correct:correct,first:first,schedule:true)
         result=correct
-        if !correct && corrected.insert(exercise.id).inserted { exercises.append(exercise) }
+        if !correct && corrected.insert(exercise.id).inserted {
+            var retry=exercise;retry.options.shuffle()
+            exercises.append(retry)
+        }
     }
     private func record(_ p:Phrase,correct:Bool,first:Bool,schedule:Bool) {
         let oldLevel=store.level,oldMastered=store.crystalCount
         if !correct { missedPhrases.insert(p.id) }
-        store.answer(p,correct:correct,firstTry:first,schedule:schedule,needsReview:missedPhrases.contains(p.id),gardenReview:run.review)
+        store.answer(p,correct:correct,firstTry:first,schedule:schedule,needsReview:missedPhrases.contains(p.id),gardenReview:run.review || run.spiralIDs.contains(p.id))
         if correct {
             let points=first ? 10 : 5;earned += points;combo += 1;bestCombo=max(bestCombo,combo)
             let levelChanged=store.level>oldLevel,mastered=store.crystalCount>oldMastered
@@ -460,11 +614,12 @@ struct LessonView:View {
     private func advance() {
         voice.stop();speech.clear()
         if index+1<exercises.count { index += 1;prepare();return }
-        if run.vocabularyBatch { store.finishVocabulary(run.phrases.map(\.id)) }
+        if run.vocabularyBatch { store.finishVocabulary(run.phrases.filter { !run.spiralIDs.contains($0.id) }.map(\.id)) }
         if let unit=run.unitID { store.finish(unit:unit,part:run.part,total:run.parts) }
         if let checkpoint=run.checkpointUnitID {
             if checkpointPassed { store.finishCheckpoint(checkpoint,accuracy:accuracy) }
-        } else if run.review || run.practiceOnly { store.finishPractice() }
+        } else if let unit=run.consolidationUnitID { store.finishConsolidation(unit) }
+        else if run.review || run.practiceOnly { store.finishPractice() }
         completedNewBadges=store.collectibles.filter { $0.unlocked && !startBadges.contains($0.id) }.map(\.title)
         if motion && !reduceMotion { withAnimation(.spring(response:0.45,dampingFraction:0.78)) { done=true } } else { done=true }
         burst += 1
@@ -479,7 +634,7 @@ struct LessonView:View {
                         RewardBurst(token:burst,large:true)
                     }.padding(.top,30)
                     Text(checkpointPassed ? "¡Excelente!" : "Keep practicing!").font(.system(.largeTitle,design:.rounded,weight:.heavy))
-                    Text(run.checkpointUnitID != nil ? (checkpointPassed ? "Checkpoint passed" : "Checkpoint needs 75% first-try accuracy") : "Lesson complete").font(.title2)
+                    Text(run.checkpointUnitID != nil ? (checkpointPassed ? "Checkpoint passed" : "Checkpoint needs 75% first-try accuracy") : run.consolidationUnitID != nil ? "Skills strengthened" : "Lesson complete").font(.title2)
                     Text("+\(earned) XP").font(.system(.largeTitle,design:.rounded,weight:.heavy)).foregroundStyle(Color.luma)
                     if store.garden.tier > startGardenTier {
                         RewardBanner(title:"Your garden expanded!",subtitle:GardenSnapshot.tiers[store.garden.tier].name,symbol:"leaf.fill",token:burst)
@@ -494,6 +649,20 @@ struct LessonView:View {
                         summaryStat("target","\(accuracy)%","Accuracy")
                         summaryStat("flame.fill","\(bestCombo)","Best combo")
                         summaryStat("sparkles","\(newMastered)","Mastered")
+                    }
+                    if !missedPhrases.isEmpty {
+                        VStack(alignment:.leading,spacing:12) {
+                            Text("Remember for next time").font(.headline)
+                            ForEach(Array(Set(run.phrases.map(\.id)).intersection(missedPhrases)).sorted().prefix(4),id:\.self) { id in
+                                if let phrase=run.phrases.first(where:{$0.id==id}) {
+                                    VStack(alignment:.leading,spacing:4) {
+                                        Text(phrase.spanish).font(.subheadline.bold()).foregroundStyle(Color.luma)
+                                        Text(phrase.english).font(.caption)
+                                        Text(phrase.note).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }.frame(maxWidth:.infinity,alignment:.leading).padding(15).background(Color.panel,in:RoundedRectangle(cornerRadius:16))
                     }
                     ForEach(completedNewBadges,id:\.self) { title in
                         RewardBanner(title:title,subtitle:"Milestone unlocked",symbol:"sparkles",token:burst)

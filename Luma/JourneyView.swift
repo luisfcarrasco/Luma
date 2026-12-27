@@ -4,9 +4,11 @@ struct JourneyPathView: View {
     @EnvironmentObject var store:LearningStore
     @AppStorage("luma.goal") private var goal=50
     let start:(Unit)->Void
+    let consolidate:(Unit)->Void
     let checkpoint:(Unit)->Void
     let review:()->Void
     let words:()->Void
+    let story:(Adventure)->Void
     @State private var opened:String?
     @State private var showLevels=false
     private var level:CourseLevel { store.preferredCourse }
@@ -41,6 +43,11 @@ struct JourneyPathView: View {
                         if nextWords>0 {
                             Button(action:words) { quickCard("text.book.closed","Word trail","\(nextWords) new words") }.buttonStyle(.plain)
                         }
+                    }
+                    if let suggested=Curriculum.scenes.first(where:{store.journeyChecks.contains($0.prerequisite) && !store.data.scenes.contains($0.id)}) {
+                        Button { story(suggested) } label: {
+                            Tile(symbol:"book.closed.fill",title:"Story · "+suggested.title,subtitle:"Use what you learned in a conversation")
+                        }.buttonStyle(.plain)
                     }
                     HStack {
                         Text("Your route").font(.title2.bold())
@@ -86,22 +93,29 @@ struct JourneyPathView: View {
         }.buttonStyle(.plain).accessibilityLabel("Course level "+level.rawValue+", choose level")
     }
     private func currentCard(_ unit:Unit)->some View {
-        let checking=store.data.units.contains(unit.id)
+        let currentStage=stage(unit)
+        let checking=currentStage == .checkpoint
+        let strengthening=currentStage == .practice
         return VStack(alignment:.leading,spacing:15) {
             HStack(spacing:14) {
                 ZStack {
                     RoundedRectangle(cornerRadius:18).fill(Color.lavender)
-                    Image(systemName:checking ? "flag.checkered" : unit.symbol).font(.system(size:31,weight:.semibold)).foregroundStyle(Color.luma)
+                    Image(systemName:checking ? "flag.checkered" : strengthening ? "arrow.clockwise" : unit.symbol).font(.system(size:31,weight:.semibold)).foregroundStyle(Color.luma)
                 }.frame(width:65,height:65)
                 VStack(alignment:.leading,spacing:4) {
-                    Text(checking ? "NEXT · CHECKPOINT" : "NEXT · LESSON").font(.caption2.weight(.heavy)).tracking(0.8).foregroundStyle(Color.luma)
+                    Text(checking ? "NEXT · CHECKPOINT" : strengthening ? "NEXT · STRENGTHEN" : "NEXT · LEARN").font(.caption2.weight(.heavy)).tracking(0.8).foregroundStyle(Color.luma)
                     Text(unit.title).font(.system(.title2,design:.rounded,weight:.bold)).foregroundStyle(.primary)
-                    Text(unit.subtitle).font(.subheadline).foregroundStyle(.secondary)
+                    Text(strengthening ? "Recall and practice earlier expressions" : checking ? "Show what you remember" : unit.subtitle).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength:0)
             }
-            LumaButton(title:checking ? "Take checkpoint" : "Start lesson",icon:checking ? "flag.checkered" : "play.fill") {
-                if checking { checkpoint(unit) } else { start(unit) }
+            LumaButton(title:checking ? "Take checkpoint" : strengthening ? "Strengthen skills" : "Start lesson",icon:checking ? "flag.checkered" : strengthening ? "arrow.clockwise" : "play.fill") {
+                if checking { checkpoint(unit) } else if strengthening { consolidate(unit) } else { start(unit) }
+            }
+            HStack(spacing:7) {
+                stepPill("Learn",done:store.data.units.contains(unit.id),current:currentStage == .learning)
+                stepPill("Strengthen",done:store.consolidatedTopics.contains(unit.id),current:strengthening)
+                stepPill("Checkpoint",done:store.journeyChecks.contains(unit.id),current:checking)
             }
             HStack {
                 Text("Today's goal").font(.caption.weight(.medium))
@@ -111,6 +125,12 @@ struct JourneyPathView: View {
             ProgressView(value:Double(min(goal,store.todayXP)),total:Double(max(1,goal))).tint(.luma)
         }.padding(18).background(Color.panel,in:RoundedRectangle(cornerRadius:24))
     }
+    private func stepPill(_ title:String,done:Bool,current:Bool)->some View {
+        VStack(spacing:5) {
+            RoundedRectangle(cornerRadius:5).fill(done ? Color.luma : current ? Color.softLuma : Color.secondary.opacity(0.14)).frame(height:6)
+            Text(title).font(.caption2.weight(current ? .bold : .medium)).foregroundStyle(done || current ? Color.luma : Color.secondary)
+        }.frame(maxWidth:.infinity).accessibilityLabel(title+(done ? ", completed" : current ? ", current" : ", locked"))
+    }
     private func quickCard(_ symbol:String,_ title:String,_ detail:String)->some View {
         HStack(spacing:8) {
             Image(systemName:symbol).font(.title3).foregroundStyle(Color.luma)
@@ -119,11 +139,11 @@ struct JourneyPathView: View {
         }.padding(13).frame(maxWidth:.infinity,minHeight:65,alignment:.leading).background(Color.lavender,in:RoundedRectangle(cornerRadius:17))
     }
     private func stage(_ unit:Unit)->JourneyStage {
-        JourneyRules.stage(id:unit.id,completed:store.journeyChecks,learned:store.data.units,next:current?.id)
+        JourneyRules.stage(id:unit.id,completed:store.journeyChecks,learned:store.data.units,next:current?.id,consolidated:store.consolidatedTopics)
     }
     private func routeCard(_ unit:Unit,index:Int)->some View {
         let state=stage(unit)
-        let active=state == .learning || state == .checkpoint
+        let active=state == .learning || state == .practice || state == .checkpoint
         let open=opened==unit.id || active
         let total=max(1,(unit.phrases.count+5)/6)
         let completedParts=store.data.units.contains(unit.id) ? total : min(total,store.data.unitParts?[unit.id]?.count ?? 0)
@@ -156,18 +176,25 @@ struct JourneyPathView: View {
                         Spacer()
                         Text("\(completedParts)/\(total)").foregroundStyle(.secondary)
                     }.font(.subheadline.weight(.medium)).foregroundStyle(Color.luma)
-                    if state == .complete || state == .checkpoint {
+                    if state == .complete || state == .practice || state == .checkpoint {
                         Button("Replay lesson") { start(unit) }.font(.subheadline.bold())
                     } else if state == .learning {
                         Button("Continue learning") { start(unit) }.font(.subheadline.bold())
                     }
                     HStack {
-                        Label("Checkpoint",systemImage:state == .complete ? "checkmark.circle.fill" : state == .learning ? "lock" : "flag.checkered")
+                        Label("Strengthen",systemImage:store.consolidatedTopics.contains(unit.id) ? "checkmark.circle.fill" : state == .learning ? "lock" : "arrow.clockwise")
+                        Spacer()
+                        if state == .practice || state == .checkpoint || state == .complete {
+                            Button(state == .practice ? "Start" : "Replay") { consolidate(unit) }.font(.subheadline.bold())
+                        }
+                    }.font(.subheadline).foregroundStyle(state == .learning ? Color.secondary : Color.luma)
+                    HStack {
+                        Label("Checkpoint",systemImage:state == .complete ? "checkmark.circle.fill" : (state == .learning || state == .practice) ? "lock" : "flag.checkered")
                         Spacer()
                         if state == .checkpoint || state == .complete {
                             Button(state == .complete ? "Replay" : "Start") { checkpoint(unit) }.font(.subheadline.bold())
                         }
-                    }.font(.subheadline).foregroundStyle(state == .learning ? Color.secondary : Color.luma)
+                    }.font(.subheadline).foregroundStyle((state == .learning || state == .practice) ? Color.secondary : Color.luma)
                 }
             }.padding(13).frame(maxWidth:.infinity,alignment:.leading)
                 .background(Color.panel,in:RoundedRectangle(cornerRadius:18))
