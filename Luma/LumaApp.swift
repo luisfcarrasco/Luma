@@ -1,11 +1,28 @@
 import SwiftUI
+import UIKit
 
 extension Color {
     static let luma = Color(red: 0.47, green: 0.27, blue: 0.93)
     static let softLuma = Color(red: 0.67, green: 0.55, blue: 0.98)
     static let lavender = Color.luma.opacity(0.10)
-    static let paper = Color(uiColor: .systemBackground)
-    static let panel = Color(uiColor: .secondarySystemBackground)
+    // Cool soft gray keeps violet and white cards visually distinct.
+    static let paper = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red:0.10,green:0.08,blue:0.15,alpha:1)
+            : UIColor(red:238.0/255.0,green:239.0/255.0,blue:243.0/255.0,alpha:1)
+    })
+    static let panel = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red:0.16,green:0.14,blue:0.22,alpha:1)
+            : UIColor.white
+    })
+}
+extension View {
+    func studioSurface(radius:CGFloat = 20) -> some View {
+        self.background(Color.panel,in:RoundedRectangle(cornerRadius:radius))
+            .overlay(RoundedRectangle(cornerRadius:radius).strokeBorder(Color.luma.opacity(0.07),lineWidth:1))
+            .shadow(color:Color.black.opacity(0.045),radius:6,x:0,y:3)
+    }
 }
 struct LumaButton: View {
     let title: String
@@ -16,9 +33,13 @@ struct LumaButton: View {
         Button {
             Feedback.tap(); action()
         } label: {
-            HStack { Spacer(); Text(title).font(.headline); Spacer(); Image(systemName:icon) }
-                .padding(18).foregroundStyle(.white)
-                .background(enabled ? Color.luma : Color.gray, in: RoundedRectangle(cornerRadius:18))
+            HStack(spacing:10) {
+                Image(systemName:icon).hidden().accessibilityHidden(true)
+                Text(title).font(.headline.weight(.bold)).frame(maxWidth:.infinity)
+                    .multilineTextAlignment(.center)
+                Image(systemName:icon).accessibilityHidden(true)
+            }.padding(16).foregroundStyle(.white)
+                .background(LinearGradient(colors:enabled ? [Color.luma,Color(red:0.36,green:0.16,blue:0.78)] : [Color.gray,Color.gray],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:16))
         }.buttonStyle(.plain).disabled(!enabled)
     }
 }
@@ -49,7 +70,7 @@ struct Tile: View {
             Spacer()
             Image(systemName:trailing).font(.subheadline.weight(.semibold)).foregroundStyle(Color.luma).accessibilityHidden(true)
         }.padding(14).frame(maxWidth:.infinity,alignment:.leading)
-            .background(Color.panel,in:RoundedRectangle(cornerRadius:22))
+            .studioSurface(radius:20)
     }
 }
 struct LessonRun: Identifiable {
@@ -85,22 +106,17 @@ struct RootView: View {
     @EnvironmentObject var voice: Voice
     @AppStorage("luma.goal") var goal = 50
     @State private var run: LessonRun?
-    @State private var scene: CurriculumScene?
     @State private var settings = false
     @State private var tab = 0
-    @State private var showingChallengeReward = false
-    @State private var challengeBurst = 0
     var body: some View {
         TabView(selection:$tab) {
-            NavigationStack { JourneyPathView(start:start,consolidate:startConsolidation,checkpoint:startCheckpoint,review:startReview,words:startWords,story:{ scene=CurriculumScene(value:$0) }) }
-                .tabItem { Label("Path",systemImage:"map.fill") }.tag(0)
-            NavigationStack { PracticeHubView(review:startReview,mistakes:startMistakes,words:startWords) }
+            NavigationStack { JourneyPathView(start:start,consolidate:startConsolidation,checkpoint:startCheckpoint,strengthen:startStrengthening) }
+                .tabItem { Label("Learn",systemImage:"house.fill") }.tag(0)
+            NavigationStack { PracticeHubView(strengthen:startStrengthening,review:startReview,mistakes:startMistakes) }
                 .tabItem { Label("Practice",systemImage:"scope") }.tag(1)
-            NavigationStack { explore }.tabItem { Label("Stories",systemImage:"book.fill") }.tag(2)
-            NavigationStack { profile }.tabItem { Label("Me",systemImage:"person.crop.circle") }.tag(3)
+            NavigationStack { profile }.tabItem { Label("Me",systemImage:"person.crop.circle") }.tag(2)
         }
         .fullScreenCover(item:$run) { r in LessonView(run:r).environmentObject(store).environmentObject(voice) }
-        .fullScreenCover(item:$scene) { s in StoryView(scene:s.value).environmentObject(store).environmentObject(voice).background(TapSoundObserver().frame(width:0,height:0)) }
         .sheet(isPresented:$settings) { SettingsView().background(TapSoundObserver().frame(width:0,height:0)) }
     }
     private func start(_ unit: Unit) {
@@ -145,15 +161,11 @@ struct RootView: View {
         let strength=Dictionary(uniqueKeysWithValues:phrases.map { ($0.id,store.data.words[$0.id]?.interval ?? 0) })
         run=LessonRun(title:"Mistake practice",phrases:phrases,review:true,strength:strength,practiceOnly:true)
     }
-    private func startWords() {
-        guard let index=CourseLevel.allCases.firstIndex(of:store.preferredCourse) else { return }
-        let batch=Array(LexiconBank.bands[index].filter { store.data.lexiconIntroduced?.contains($0.id) != true }.prefix(6))
-        guard !batch.isEmpty else { return }
-        let focus=batch.map(\.phrase)
-        let older=store.spiralReview(excluding:Set(focus.map(\.id)),limit:2)
-        let all=focus+older
-        let strengths=Dictionary(uniqueKeysWithValues:all.map { ($0.id,store.data.words[$0.id]?.interval ?? 0) })
-        run=LessonRun(title:"Word trail · "+store.preferredCourse.rawValue,phrases:all,strength:strengths,vocabularyBatch:true,spiralIDs:Set(older.map(\.id)))
+    private func startStrengthening() {
+        let items=store.spiralReview(excluding:[],limit:8)
+        guard !items.isEmpty else { return }
+        let strengths=Dictionary(uniqueKeysWithValues:items.map { ($0.id,store.data.words[$0.id]?.interval ?? 0) })
+        run=LessonRun(title:"Strengthen skills",phrases:items,review:true,strength:strengths,practiceOnly:true,overview:"Practice expressions you've struggled with, then revisit older material to keep it fresh.")
     }
     var profile: some View {
         ScrollView {
@@ -168,6 +180,7 @@ struct RootView: View {
                 }
                 NavigationLink { ProgressViewScreen() } label: { Tile(symbol:"chart.bar.xaxis",title:"Progress",subtitle:"Learning history and mastery") }.buttonStyle(.plain)
                 NavigationLink { GardenView() } label: { GardenPreviewCard() }.buttonStyle(.plain)
+                NavigationLink { VocabularyBrowser() } label: { Tile(symbol:"magnifyingglass",title:"Spanish dictionary",subtitle:"Optional word lookup and reference") }.buttonStyle(.plain)
                 NavigationLink { CollectionScreen() } label: { Tile(symbol:"sparkles",title:"Collection",subtitle:"\(store.crystalCount) crystals · Level \(store.level)") }.buttonStyle(.plain)
                 SectionHeading(title:"Challenges")
                 ChallengeCard(title:"Daily practice",subtitle:"Earn your chosen daily XP goal",value:store.todayXP,target:goal,claimed:store.hasClaimed(store.dayChallengeID)) {
@@ -177,7 +190,7 @@ struct RootView: View {
                     if store.claim(store.weekChallengeID,goal:goal) { Feedback.success(.mastery) }
                 }
             }.padding(20)
-        }.navigationTitle("Me").navigationBarTitleDisplayMode(.inline)
+        }.background(Color.paper).navigationTitle("Me").navigationBarTitleDisplayMode(.inline)
     }
     func stat(_ symbol:String,_ value:String,_ label:String) -> some View {
         VStack(alignment:.leading,spacing:8) {
@@ -186,38 +199,6 @@ struct RootView: View {
             Text(label).font(.subheadline).foregroundStyle(.secondary)
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(Color.panel,in:RoundedRectangle(cornerRadius:20))
     }
-    var explore: some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:17) {
-                SectionHeading(title:"Explore Mexico City",detail:"Use what you learn in real-life conversations.")
-                Image("LumaWorld").resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius:26))
-                    .accessibilityLabel("Illustrated neighborhood with cafes, plazas and galleries")
-                HStack {
-                    Label("\(store.data.scenes.count) / \(Curriculum.scenes.count) adventures completed",systemImage:"map.fill").font(.subheadline.bold()).foregroundStyle(Color.luma)
-                    Spacer()
-                }
-                ForEach(Curriculum.scenes) { s in
-                    let unlocked = store.data.units.contains(s.prerequisite)
-                    Button { if unlocked { scene = CurriculumScene(value:s) } } label: {
-                        VStack(alignment:.leading,spacing:12) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius:20).fill(LinearGradient(colors:[.luma,.softLuma],startPoint:.topLeading,endPoint:.bottomTrailing))
-                                Image(systemName:s.symbol).font(.system(size:67,weight:.light)).foregroundStyle(.white)
-                            }.frame(height:140)
-                            Text(s.place).font(.caption.weight(.semibold)).foregroundStyle(Color.luma)
-                            Text(s.title).font(.title3.bold())
-                            Label(unlocked ? (store.data.scenes.contains(s.id) ? "Completed · Replay" : "Start conversation") : "Complete \(Curriculum.units.first { $0.id == s.prerequisite }?.title ?? "lesson")",systemImage:unlocked ? "arrow.right.circle" : "lock")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }.padding(14).frame(maxWidth:.infinity,alignment:.leading).background(Color.panel,in:RoundedRectangle(cornerRadius:24))
-                    }.buttonStyle(.plain).disabled(!unlocked)
-                }
-            }.padding(22)
-        }.navigationTitle("Explore").navigationBarTitleDisplayMode(.inline)
-    }
-}
-struct CurriculumScene: Identifiable {
-    let value: Adventure
-    var id: String { value.id }
 }
 struct ProgressViewScreen: View {
     @EnvironmentObject var store: LearningStore
@@ -306,7 +287,7 @@ struct SettingsView: View {
                     Toggle("Spanish-first advanced lessons",isOn:$immersion)
                     Text("B1–C2 expansion lessons use Spanish paraphrases and explanations. An English translation remains available.").font(.footnote)
                 }
-                Section("Audio") {
+                Section("Dictionary pronunciation") {
                     Picker("Spanish voice",selection:$locale) {
                         Text("Mexico").tag("es-MX")
                         Text("Spain").tag("es-ES")
@@ -320,7 +301,7 @@ struct SettingsView: View {
                     if !voice.errorMessage.isEmpty { Text(voice.errorMessage).font(.footnote).foregroundStyle(.orange) }
                 }
                 Section("Privacy") {
-                    Text("Learning progress is saved on this device. Speaking practice uses on-device recognition when supported. No account or subscription is required.").font(.footnote)
+                    Text("Learning progress is saved on this device. Lessons do not require listening or microphone access. No account or subscription is required.").font(.footnote)
                 }
             }.onDisappear { voice.stop() }.navigationTitle("Settings").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } } }
         }
