@@ -12,6 +12,8 @@ workflows:
           /tmp/luma-garden-checks
           swiftc Luma/JourneyRules.swift Scripts/JourneyModelChecks.swift -o /tmp/luma-journey-checks
           /tmp/luma-journey-checks
+          swiftc Luma/AnswerRules.swift Scripts/AnswerRulesChecks.swift -o /tmp/luma-answer-checks
+          /tmp/luma-answer-checks
       - name: Compile native iOS simulator app
         script: |
           xcodebuild -project Luma.xcodeproj -scheme Luma -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -derivedDataPath build/derived build
@@ -36,6 +38,8 @@ workflows:
           /tmp/luma-garden-checks
           swiftc Luma/JourneyRules.swift Scripts/JourneyModelChecks.swift -o /tmp/luma-journey-checks
           /tmp/luma-journey-checks
+          swiftc Luma/AnswerRules.swift Scripts/AnswerRulesChecks.swift -o /tmp/luma-answer-checks
+          /tmp/luma-answer-checks
       - name: Apply App Store signing profile
         script: xcode-project use-profiles
       - name: Build signed IPA
