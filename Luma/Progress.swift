@@ -260,23 +260,117 @@ final class LearningStore: ObservableObject {
         }
     }
 }
-final class Voice: ObservableObject {
+final class Voice: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private let synth = AVSpeechSynthesizer()
-    func say(_ text: String, slow: Bool = false, locale: String = "es-MX") {
+    private var active:AVSpeechUtterance?
+    private var nextFemale=true
+    private var timeout:DispatchWorkItem?
+    @Published private(set) var isSpeaking=false
+    @Published private(set) var errorMessage=""
+    @Published private(set) var voiceName=""
+    override init() {
+        super.init()
+        synth.delegate=self
+        synth.usesApplicationAudioSession=true
+    }
+    private func candidates(locale:String,gender:AVSpeechSynthesisVoiceGender)->[AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("es") && $0.gender==gender }
+            .sorted { a,b in
+                // Prefer natural voices over basic synthesis, and the chosen dialect within each quality.
+                let qa=a.quality.rawValue, qb=b.quality.rawValue
+                if qa != qb { return qa > qb }
+                if (a.language==locale) != (b.language==locale) { return a.language==locale }
+                return a.identifier < b.identifier
+            }
+    }
+    func availableVoiceSummary(locale:String)->String {
+        let woman=candidates(locale:locale,gender:.female).first
+        let man=candidates(locale:locale,gender:.male).first
+        func description(_ v:AVSpeechSynthesisVoice?)->String {
+            guard let v else { return "not installed" }
+            let quality=v.quality == .premium ? "Premium" : v.quality == .enhanced ? "Enhanced" : "Standard"
+            return "\(v.name) · \(quality) · \(v.language)"
+        }
+        return "Woman: "+description(woman)+"\nMan: "+description(man)
+    }
+    func say(_ text:String,slow:Bool=false,locale:String="es-MX") {
+        guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return }
+        stop()
+        errorMessage=""
+        guard !RewardAudio.shared.recordingActive else {
+            errorMessage="Stop the recording before playing speech.";return
+        }
         RewardAudio.shared.stop()
-        synth.stopSpeaking(at: .immediate)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        let utterance = AVSpeechUtterance(string:text)
-        utterance.voice = AVSpeechSynthesisVoice(language:locale) ?? AVSpeechSynthesisVoice(language:"es-ES")
-        utterance.rate = slow ? 0.36 : 0.48
+        do {
+            let session=AVAudioSession.sharedInstance()
+            try session.setCategory(.playback,mode:.spokenAudio,options:[.duckOthers])
+            try session.setActive(true)
+        } catch {
+            errorMessage="Unable to start audio. Check your audio output and try Listen again."
+            RewardAudio.shared.restoreEffectsSession()
+            return
+        }
+        let preference=UserDefaults.standard.string(forKey:"luma.voiceStyle") ?? "Alternate"
+        let wantsFemale=preference=="Woman" || (preference=="Alternate" && nextFemale)
+        let selected=candidates(locale:locale,gender:wantsFemale ? .female : .male).first
+            ?? candidates(locale:locale,gender:wantsFemale ? .male : .female).first
+            ?? AVSpeechSynthesisVoice(language:locale)
+            ?? AVSpeechSynthesisVoice(language:"es-ES")
+        guard let selected else {
+            errorMessage="No Spanish voice is installed. Download a Spanish voice in accessibility settings."
+            RewardAudio.shared.restoreEffectsSession()
+            return
+        }
+        if preference=="Alternate" { nextFemale.toggle() }
+        let utterance=AVSpeechUtterance(string:text)
+        utterance.voice=selected
+        utterance.rate=slow ? 0.35 : 0.46
+        utterance.pitchMultiplier=1.0
+        utterance.volume=1
+        utterance.preUtteranceDelay=0.06
+        voiceName=selected.name
+        active=utterance;isSpeaking=true;RewardAudio.shared.speechActive=true
+        let work=DispatchWorkItem { [weak self,weak utterance] in
+            guard let self,let utterance,self.active === utterance else { return }
+            self.errorMessage="Speech did not start. Check volume, audio routing or download a Spanish voice, then tap Listen."
+            self.stop()
+        }
+        timeout=work
+        DispatchQueue.main.asyncAfter(deadline:.now()+5,execute:work)
         synth.speak(utterance)
     }
-    func stop() { synth.stopSpeaking(at: .immediate) }
+    func stop() {
+        timeout?.cancel();timeout=nil
+        let wasActive=active != nil
+        active=nil;isSpeaking=false
+        if wasActive || synth.isSpeaking { synth.stopSpeaking(at:.immediate) }
+        if wasActive {
+            RewardAudio.shared.speechActive=false
+            RewardAudio.shared.restoreEffectsSession()
+        }
+    }
+    func speechSynthesizer(_ synthesizer:AVSpeechSynthesizer,didStart utterance:AVSpeechUtterance) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self,self.active === utterance else { return }
+            self.timeout?.cancel();self.timeout=nil
+        }
+    }
+    func speechSynthesizer(_ synthesizer:AVSpeechSynthesizer,didFinish utterance:AVSpeechUtterance) { ended(utterance) }
+    func speechSynthesizer(_ synthesizer:AVSpeechSynthesizer,didCancel utterance:AVSpeechUtterance) { ended(utterance,cancelled:true) }
+    private func ended(_ utterance:AVSpeechUtterance,cancelled:Bool=false) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self,self.active === utterance else { return }
+            self.timeout?.cancel();self.timeout=nil
+            if cancelled { self.errorMessage="Speech was interrupted. Tap Listen to replay." }
+            self.active=nil;self.isSpeaking=false
+            RewardAudio.shared.speechActive=false
+            RewardAudio.shared.restoreEffectsSession()
+        }
+    }
 }
 enum Feedback {
     static var haptics:Bool { UserDefaults.standard.object(forKey:"luma.haptics") as? Bool ?? true }
-    static func tap() { if haptics { UIImpactFeedbackGenerator(style: .soft).impactOccurred() } }
+    static func tap() { if haptics { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }; RewardAudio.shared.tap() }
     static func success(_ cue:RewardCue = .correct) {
         if haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         RewardAudio.shared.play(cue)

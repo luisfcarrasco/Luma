@@ -10,6 +10,7 @@ final class SpeechPractice: ObservableObject {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var installed = false
+    private var ownsAudioSession=false
     private var generation = UUID()
     func start(locale:String) {
         stop()
@@ -35,6 +36,8 @@ final class SpeechPractice: ObservableObject {
         }
         do {
             let audio = AVAudioSession.sharedInstance()
+            RewardAudio.shared.stop()
+            RewardAudio.shared.recordingActive=true;ownsAudioSession=true
             try audio.setCategory(.record,mode:.measurement,options:[])
             try audio.setActive(true)
             let req = SFSpeechAudioBufferRecognitionRequest()
@@ -66,7 +69,12 @@ final class SpeechPractice: ObservableObject {
         if installed { engine.inputNode.removeTap(onBus:0); installed = false }
         request?.endAudio(); task?.cancel()
         request = nil; task = nil; recording = false
-        try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
+        if ownsAudioSession {
+            ownsAudioSession=false
+            try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
+            RewardAudio.shared.recordingActive=false
+            RewardAudio.shared.restoreEffectsSession()
+        }
     }
     func clear() { stop(); transcript = ""; status = "" }
     func finish() {
@@ -111,6 +119,7 @@ struct SpeakView: View {
                     if speech.recording { speech.finish() } else { voice.stop(); speech.start(locale:locale) }
                 }
                 if !speech.status.isEmpty { Text(speech.status).font(.subheadline).foregroundStyle(.secondary) }
+                if !voice.errorMessage.isEmpty { Text(voice.errorMessage).font(.footnote).foregroundStyle(.orange) }
                 if !speech.transcript.isEmpty {
                     VStack(alignment:.leading,spacing:8) {
                         Text("What Luma heard").font(.caption.bold()).foregroundStyle(.secondary)

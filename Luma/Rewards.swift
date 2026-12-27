@@ -7,19 +7,76 @@ enum RewardCue: String {
 }
 final class RewardAudio {
     static let shared = RewardAudio()
-    private var player: AVAudioPlayer?
-    func play(_ cue: RewardCue) {
-        guard UserDefaults.standard.object(forKey: "luma.rewardSounds") as? Bool ?? true,
-              let url = Bundle.main.url(forResource: cue.rawValue, withExtension: "wav", subdirectory: "Sounds") else { return }
-        player?.stop()
-        // Short notification sounds honor the silent switch. Spanish speech uses its own session.
-        try? AVAudioSession.sharedInstance().setCategory(.ambient, mode: .default, options: [.mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        player = try? AVAudioPlayer(contentsOf: url)
-        player?.volume = Float(UserDefaults.standard.object(forKey: "luma.rewardVolume") as? Double ?? 0.65)
-        player?.prepareToPlay(); player?.play()
+    private var player:AVAudioPlayer?
+    private var tapPlayer:AVAudioPlayer?
+    private var lastTap=Date.distantPast
+    private var lastReward=Date.distantPast
+    var speechActive=false
+    var recordingActive=false
+    private var volume:Float { Float(UserDefaults.standard.object(forKey:"luma.rewardVolume") as? Double ?? 0.65) }
+    // Do not reconfigure the shared session while a voice or the microphone owns it.
+    func restoreEffectsSession() {
+        guard !speechActive,!recordingActive else { return }
+        let session=AVAudioSession.sharedInstance()
+        do {
+            if session.category != .ambient { try session.setCategory(.ambient,mode:.default,options:[]) }
+            try session.setActive(true)
+        } catch { }
     }
-    func stop() { player?.stop() }
+    func play(_ cue:RewardCue) {
+        guard !speechActive,!recordingActive,
+              UserDefaults.standard.object(forKey:"luma.rewardSounds") as? Bool ?? true,
+              let url=Bundle.main.url(forResource:cue.rawValue,withExtension:"wav",subdirectory:"Sounds") else { return }
+        restoreEffectsSession()
+        tapPlayer?.stop();player?.stop()
+        player=try? AVAudioPlayer(contentsOf:url)
+        player?.volume=volume
+        player?.prepareToPlay();player?.play()
+        lastReward=Date()
+    }
+    func tap() {
+        guard !speechActive,!recordingActive,
+              UserDefaults.standard.object(forKey:"luma.tapSounds") as? Bool ?? true,
+              Date().timeIntervalSince(lastTap)>0.075,
+              Date().timeIntervalSince(lastReward)>0.15 else { return }
+        lastTap=Date()
+        restoreEffectsSession()
+        if tapPlayer==nil,let url=Bundle.main.url(forResource:"tap",withExtension:"wav",subdirectory:"Sounds") {
+            tapPlayer=try? AVAudioPlayer(contentsOf:url)
+            tapPlayer?.prepareToPlay()
+        }
+        tapPlayer?.volume=volume*0.55
+        tapPlayer?.currentTime=0;tapPlayer?.play()
+    }
+    func stop() { player?.stop();tapPlayer?.stop() }
+}
+// Observe genuine taps without consuming touches, interfering with scrolling or replacing SwiftUI button styles.
+struct TapSoundObserver:UIViewRepresentable {
+    func makeUIView(context:Context)->TapObserverView { TapObserverView() }
+    func updateUIView(_ uiView:TapObserverView,context:Context) {}
+    static func dismantleUIView(_ uiView:TapObserverView,coordinator:()) { uiView.detach() }
+}
+final class TapObserverView:UIView,UIGestureRecognizerDelegate {
+    private weak var installedWindow:UIWindow?
+    private lazy var tapGesture:UITapGestureRecognizer = {
+        let recognizer=UITapGestureRecognizer(target:self,action:#selector(observedTap(_:)))
+        recognizer.cancelsTouchesInView=false
+        recognizer.delaysTouchesBegan=false;recognizer.delaysTouchesEnded=false
+        recognizer.delegate=self
+        return recognizer
+    }()
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if installedWindow !== window {
+            detach()
+            if let window { window.addGestureRecognizer(tapGesture);installedWindow=window }
+        }
+    }
+    func detach() { installedWindow?.removeGestureRecognizer(tapGesture);installedWindow=nil }
+    @objc private func observedTap(_ gesture:UITapGestureRecognizer) {
+        if gesture.state == .ended { RewardAudio.shared.tap() }
+    }
+    func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool { true }
 }
 struct CrystalShape: Shape {
     func path(in rect: CGRect) -> Path {
@@ -99,13 +156,13 @@ struct RewardBurst: View {
             Circle().stroke(Color.luma.opacity(expanded ? 0 : 0.7),lineWidth:3)
                 .frame(width:large ? 175 : 55,height:large ? 175 : 55)
                 .scaleEffect(expanded ? 1.75 : 0.2)
-            ForEach(0..<16,id:\.self) { i in
-                let angle = Double(i) * .pi / 8
-                Image(systemName:i%3 == 0 ? "sparkle" : "circle.fill")
-                    .foregroundStyle(i%2 == 0 ? Color.luma : Color.softLuma)
-                    .font(.system(size: i%3 == 0 ? (large ? 18 : 11) : (large ? 6 : 4)))
-                    .offset(x:CGFloat(cos(angle))*(expanded ? (large ? 130 : 58) : 5),
-                            y:CGFloat(sin(angle))*(expanded ? (large ? 130 : 58) : 5))
+            ForEach(0..<(large ? 28 : 16),id:\.self) { i in
+                let angle = Double(i) * 2 * .pi / Double(large ? 28 : 16)
+                Image(systemName:i%3 == 0 ? "star.fill" : i%3 == 1 ? "sparkle" : "circle.fill")
+                    .foregroundStyle(i%3 == 0 ? Color(red:1,green:0.72,blue:0.16) : i%2 == 0 ? Color.luma : Color.softLuma)
+                    .font(.system(size: i%3 != 2 ? (large ? 22 : 13) : (large ? 8 : 5)))
+                    .offset(x:CGFloat(cos(angle))*(expanded ? (large ? 150 : 72) : 5),
+                            y:CGFloat(sin(angle))*(expanded ? (large ? 150 : 72) : 5))
                     .opacity(expanded ? 0 : 1)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
             }
@@ -116,7 +173,7 @@ struct RewardBurst: View {
                 guard token > 0 && !reduceMotion && motion else { return }
                 try? await Task.sleep(nanoseconds:40_000_000)
                 guard !Task.isCancelled else { return }
-                withAnimation(.easeOut(duration:0.85)) { expanded = true }
+                withAnimation(.easeOut(duration:1.15)) { expanded = true }
             }
     }
 }
@@ -182,5 +239,54 @@ struct CollectionScreen:View {
                 }
             }.padding(22)
         }.navigationTitle("Collection")
+    }
+}
+
+// A short error wobble with no permanent offset, including question text and feedback.
+struct AnswerShake:GeometryEffect {
+    var progress:CGFloat
+    var animatableData:CGFloat {
+        get { progress }
+        set { progress=newValue }
+    }
+    func effectValue(size:CGSize)->ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX:8*sin(progress*CGFloat.pi*6),y:0))
+    }
+}
+struct StarShower:View {
+    let token:Int
+    var large:Bool=false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("luma.motion") private var motion=true
+    @State private var launched=false
+    private var colors:[Color] { [Color(red:1,green:0.72,blue:0.10),.luma,.softLuma,.pink,.orange] }
+    var body:some View {
+        GeometryReader { geo in
+            ZStack {
+                if token>0 && motion && !reduceMotion {
+                    ForEach(0..<(large ? 34 : 18),id:\.self) { index in
+                        let x=CGFloat((index*67+13)%100)/100*geo.size.width
+                        let height=geo.size.height
+                        let offset=CGFloat((index*31)%100)/100
+                        Image(systemName:index%4==0 ? "sparkles" : "star.fill")
+                            .font(.system(size:CGFloat(large ? 14 : 10)+CGFloat(index%5)*3,weight:.bold))
+                            .foregroundStyle(colors[index%colors.count])
+                            .rotationEffect(.degrees(launched ? Double(index%2==0 ? 160 : -160) : Double(index*23%100)))
+                            .position(x:launched ? x : geo.size.width/2,
+                                      y:launched ? height*(large ? 0.40+offset*0.53 : 0.08+offset*0.45) : height*(large ? 0.30 : 0.12))
+                            .scaleEffect(launched ? 0.7 : 1.2)
+                            .opacity(launched ? 0 : 1)
+                    }
+                }
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+        }.allowsHitTesting(false).accessibilityHidden(true)
+            .task(id:token) {
+                var transaction=Transaction();transaction.disablesAnimations=true
+                withTransaction(transaction) { launched=false }
+                guard token>0,motion,!reduceMotion else { return }
+                try? await Task.sleep(nanoseconds:60_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration:large ? 1.85 : 1.05)) { launched=true }
+            }
     }
 }

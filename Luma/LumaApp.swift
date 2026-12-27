@@ -64,14 +64,16 @@ struct LessonRun: Identifiable {
     var vocabularyBatch = false
     var checkpointUnitID: String? = nil
     var practiceOnly = false
+    var overview:String? = nil
 }
 @main struct LumaApp: App {
     @StateObject private var store = LearningStore()
     @StateObject private var voice = Voice()
-    @AppStorage("luma.appearance") private var appearance = "System"
+    @AppStorage("luma.appearance") private var appearance = "Light"
     var body: some Scene {
         WindowGroup {
             RootView().environmentObject(store).environmentObject(voice)
+                .background(TapSoundObserver().frame(width:0,height:0))
                 .tint(.luma).preferredColorScheme(appearance == "Light" ? .light : appearance == "Dark" ? .dark : nil)
         }
     }
@@ -96,14 +98,14 @@ struct RootView: View {
             NavigationStack { profile }.tabItem { Label("Me",systemImage:"person.crop.circle") }.tag(3)
         }
         .fullScreenCover(item:$run) { r in LessonView(run:r).environmentObject(store).environmentObject(voice) }
-        .fullScreenCover(item:$scene) { s in StoryView(scene:s.value).environmentObject(store).environmentObject(voice) }
-        .sheet(isPresented:$settings) { SettingsView() }
+        .fullScreenCover(item:$scene) { s in StoryView(scene:s.value).environmentObject(store).environmentObject(voice).background(TapSoundObserver().frame(width:0,height:0)) }
+        .sheet(isPresented:$settings) { SettingsView().background(TapSoundObserver().frame(width:0,height:0)) }
     }
     private func start(_ unit: Unit) {
         let total = max(1,(unit.phrases.count+5)/6)
         let part = store.nextPart(unit)
         let slice = Array(unit.phrases.dropFirst(part*6).prefix(6))
-        run = LessonRun(title:unit.title + (total > 1 ? " · \(part+1)/\(total)" : ""),phrases:slice,unitID:unit.id,part:part,parts:total)
+        run = LessonRun(title:unit.title + (total > 1 ? " · \(part+1)/\(total)" : ""),phrases:slice,unitID:unit.id,part:part,parts:total,overview:unit.subtitle)
     }
     private func startReview() {
         let due = Array(store.due.prefix(8))
@@ -247,9 +249,12 @@ struct ProgressViewScreen: View {
 struct SettingsView: View {
     @Environment(\.dismiss) var dismiss
     @AppStorage("luma.goal") var goal = 50
-    @AppStorage("luma.appearance") var appearance = "System"
+    @AppStorage("luma.appearance") var appearance = "Light"
     @AppStorage("luma.locale") var locale = "es-MX"
     @AppStorage("luma.rewardSounds") var rewardSounds = true
+    @AppStorage("luma.tapSounds") var tapSounds = true
+    @AppStorage("luma.voiceStyle") var voiceStyle = "Alternate"
+    @EnvironmentObject var voice:Voice
     @AppStorage("luma.rewardVolume") var rewardVolume = 0.65
     @AppStorage("luma.haptics") var haptics = true
     @AppStorage("luma.motion") var motion = true
@@ -269,13 +274,14 @@ struct SettingsView: View {
                 }
                 Section("Rewards") {
                     Toggle("Reward sounds",isOn:$rewardSounds)
-                    if rewardSounds {
+                    Toggle("Tap sounds",isOn:$tapSounds)
+                    if rewardSounds || tapSounds {
                         HStack { Image(systemName:"speaker.fill"); Slider(value:$rewardVolume,in:0...1); Image(systemName:"speaker.wave.3.fill") }
-                        Button("Preview reward sound") { Feedback.success(.complete) }
+                        if rewardSounds { Button("Preview reward sound") { Feedback.success(.complete) } }
                     }
                     Toggle("Haptic feedback",isOn:$haptics)
                     Toggle("Reward animations",isOn:$motion)
-                    Text("Animations also respect iOS Reduce Motion. Rewards sound quietly and honor Silent Mode.").font(.footnote)
+                    Text("Animations respect iOS Reduce Motion. Tap and reward sounds honor Silent Mode and pause during Spanish speech or microphone recording.").font(.footnote)
                 }
                 Section("Learning") {
                     Toggle("Spanish-first advanced lessons",isOn:$immersion)
@@ -286,12 +292,18 @@ struct SettingsView: View {
                         Text("Mexico").tag("es-MX")
                         Text("Spain").tag("es-ES")
                     }
-                    Text("Uses the voices installed on your iPhone. Vocabulary is primarily Latin American Spanish.").font(.footnote)
+                    Picker("Voice style",selection:$voiceStyle) {
+                        ForEach(["Alternate","Woman","Man"],id:\.self) { Text($0) }
+                    }
+                    Button("Preview voices") { voice.say("¡Hola! Qué gusto verte. Vamos a aprender español.",locale:locale) }
+                    Text(voice.availableVoiceSummary(locale:locale)).font(.footnote)
+                    Text("For more natural speech, download Enhanced or Premium Spanish voices in iPhone Settings → Accessibility → Read & Speak (or Spoken Content) → Voices. Luma selects the best available voices and alternates when both are installed.").font(.footnote)
+                    if !voice.errorMessage.isEmpty { Text(voice.errorMessage).font(.footnote).foregroundStyle(.orange) }
                 }
                 Section("Privacy") {
                     Text("Learning progress is saved on this device. Speaking practice uses on-device recognition when supported. No account or subscription is required.").font(.footnote)
                 }
-            }.navigationTitle("Settings").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } } }
+            }.onDisappear { voice.stop() }.navigationTitle("Settings").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 }

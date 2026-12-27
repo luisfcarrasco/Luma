@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct Exercise: Identifiable {
-    enum Kind: Equatable { case flash, meaning, reverse, listen, build, write, dictation, cloze, match, speak }
+    enum Kind: Equatable { case meaning, reverse, listen, build, write, dictation, cloze, match, speak }
     let id=UUID()
     let phrase:Phrase
     let kind:Kind
@@ -57,9 +57,18 @@ struct Exercise: Identifiable {
                 return make(p,i%2==0 ? .meaning : .build)
             }
         }
-        var result=items.map { make($0,.flash) }
+        // Every lesson begins with a single overview, followed by real questions.
+        // Introduce meaning through guided recognition, then revisit items after an intervening question.
+        var result:[Exercise]=[]
         let kinds:[Kind]=[.reverse,.listen,.build,.meaning,.cloze,.write]
-        result += items.enumerated().map { i,p in make(p,kinds[i%kinds.count]) }
+        for (i,p) in items.enumerated() {
+            result.append(make(p,.meaning))
+            if i>=1 {
+                let previous=i-1
+                result.append(make(items[previous],kinds[previous%kinds.count]))
+            }
+        }
+        if let last=items.last { result.append(make(last,kinds[(items.count-1)%kinds.count])) }
         var distinct:[Phrase]=[];var english=Set<String>();var spanish=Set<String>()
         for p in items where !english.contains(normalized(p.english)) && !spanish.contains(normalized(p.spanish)) {
             distinct.append(p); english.insert(normalized(p.english));spanish.insert(normalized(p.spanish))
@@ -73,12 +82,6 @@ struct Exercise: Identifiable {
         return result
     }
 }
-func normalized(_ value:String)->String {
-    value.lowercased().replacingOccurrences(of:"ñ",with:"§").folding(options:[.diacriticInsensitive],locale:Locale(identifier:"es")).replacingOccurrences(of:"§",with:"ñ").components(separatedBy:CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator:" ")
-}
-func exactSpanish(_ value:String)->String {
-    value.precomposedStringWithCanonicalMapping.lowercased().components(separatedBy:CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator:" ")
-}
 struct LessonView:View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var store:LearningStore
@@ -90,6 +93,10 @@ struct LessonView:View {
     let run:LessonRun
     @State private var exercises:[Exercise]
     @State private var index=0
+    @State private var started=false
+    @State private var shakeProgress:CGFloat=0
+    @State private var streakBurst=0
+    @State private var spellingReminder=false
     @State private var picked:String?
     @State private var typed=""
     @State private var tokens:[String]=[]
@@ -135,17 +142,60 @@ struct LessonView:View {
             if exercises.isEmpty {
                 VStack(spacing:14) { Text("No items available").font(.title2.bold()); LumaButton(title:"Back to path"){ dismiss() } }.padding(24)
             } else if done { complete }
+            else if !started { lessonOverview }
             else { questionScreen }
         }.background(Color.paper)
+            .background(TapSoundObserver().frame(width:0,height:0))
             .onAppear {
                 startBadges=Set(store.collectibles.filter(\.unlocked).map(\.id))
                 startGardenPlants=store.garden.plantCount;startGardenBloom=store.garden.bloomCount;startGardenTier=store.garden.tier;startGardenWater=store.garden.water
-                if !exercises.isEmpty { prepare() }
+                // The overview is deliberately quiet until Start is tapped.
             }.onDisappear { speech.clear();voice.stop();RewardAudio.shared.stop() }
             .confirmationDialog("Leave this lesson?",isPresented:$exitConfirm,titleVisibility:.visible) {
                 Button("Leave lesson",role:.destructive) { dismiss() }
                 Button("Keep learning",role:.cancel) {}
             } message:{ Text("Your answered items and XP are saved. Finish the session to complete the path step.") }
+    }
+    private var lessonOverview:some View {
+        VStack(spacing:0) {
+            HStack {
+                Button { dismiss() } label:{ Image(systemName:"xmark").font(.headline).frame(width:40,height:40).background(Color.panel,in:Circle()) }.accessibilityLabel("Close lesson")
+                Spacer()
+                Label(run.checkpointUnitID != nil ? "Checkpoint" : run.review ? "Practice" : "Lesson",systemImage:"book.closed.fill").font(.subheadline.bold()).foregroundStyle(Color.luma)
+            }.padding(18)
+            ScrollView {
+                VStack(alignment:.leading,spacing:20) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius:24).fill(Color.lavender)
+                        Image(systemName:run.review ? "target" : run.phrases.first?.symbol ?? "book.fill").font(.system(size:48,weight:.medium)).foregroundStyle(Color.luma)
+                    }.frame(width:88,height:88)
+                    Text(run.title).font(.system(.largeTitle,design:.rounded,weight:.heavy))
+                    Text("What you'll learn").font(.title2.bold())
+                    Text(run.overview ?? (run.checkpointUnitID != nil ? "Recall the expressions from this topic and earlier material. Get at least 75% correct on the first try to unlock the next topic." : run.review ? "Strengthen previously learned expressions through active recall. Mistakes return for another try." : run.vocabularyBatch ? "Recognize and recall new Spanish words, their meanings and usage." : "Learn how to recognize, use and recall the expressions in this topic.")).font(.body).foregroundStyle(.secondary)
+                    if !run.review {
+                        VStack(alignment:.leading,spacing:13) {
+                            Text("Examples").font(.headline)
+                            ForEach(Array(run.phrases.prefix(2))) { phrase in
+                                HStack(alignment:.top,spacing:12) {
+                                    VStack(alignment:.leading,spacing:5) {
+                                        Text(phrase.spanish).font(.title3.bold()).foregroundStyle(Color.luma)
+                                        Text(phrase.english).font(.subheadline)
+                                        Text(phrase.note).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength:0)
+                                    Button { voice.say(phrase.spanish,locale:locale) } label:{ Image(systemName:"speaker.wave.2.fill").foregroundStyle(Color.luma).padding(10).background(Color.lavender,in:Circle()) }.accessibilityLabel("Listen to "+phrase.spanish)
+                                }
+                            }
+                        }.padding(17).background(Color.panel,in:RoundedRectangle(cornerRadius:20))
+                    }
+                    Label(run.checkpointUnitID != nil ? "Mixed recall · first attempts count" : "Meaning, listening and active recall",systemImage:"checkmark.circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(Color.luma)
+                    if !voice.errorMessage.isEmpty { Text(voice.errorMessage).font(.footnote).foregroundStyle(.orange) }
+                }.padding(22)
+            }
+            LumaButton(title:run.checkpointUnitID != nil ? "Start checkpoint" : run.review ? "Start practice" : "Start lesson",icon:"play.fill") {
+                voice.stop();started=true;prepare()
+            }.padding(18)
+        }
     }
     private var questionScreen:some View {
         VStack(spacing:0) {
@@ -165,6 +215,10 @@ struct LessonView:View {
                     Text(instruction).font(.system(.title2,design:.rounded,weight:.heavy))
                     prompt
                     response
+                    if !run.review && exercise.kind == .meaning && result == nil {
+                        Button(hint ? "Hide clue" : "Need a clue?") { hint.toggle() }.font(.caption.bold())
+                        if hint { Text(exercise.phrase.note+" · "+exercise.phrase.english).font(.subheadline).foregroundStyle(.secondary) }
+                    }
                     if exercise.immersion && exercise.kind != .match && exercise.kind != .dictation && exercise.kind != .listen && exercise.kind != .meaning {
                         Button(hint ? "Ocultar traducción" : "Mostrar traducción") { hint.toggle() }.font(.caption.bold())
                         if hint { Text(exercise.phrase.english).font(.subheadline).foregroundStyle(.secondary) }
@@ -172,12 +226,12 @@ struct LessonView:View {
                 }.padding(20)
             }.scrollDismissesKeyboard(.interactively)
             bottom
-        }
+        }.modifier(AnswerShake(progress:shakeProgress))
+            .overlay { StarShower(token:streakBurst,large:false).allowsHitTesting(false).accessibilityHidden(true) }
     }
     private var instruction:String {
         let es=exercise.immersion
         switch exercise.kind {
-        case .flash:return es ? "Explora la expresión" : "Learn this expression"
         case .meaning:return es ? "¿Qué significa?" : "Choose the meaning"
         case .reverse:return es ? "Elige la frase equivalente" : "Choose the Spanish"
         case .listen:return es ? "Escucha y elige" : "Listen and choose"
@@ -191,13 +245,6 @@ struct LessonView:View {
     }
     @ViewBuilder private var prompt:some View {
         switch exercise.kind {
-        case .flash:
-            VStack(alignment:.leading,spacing:12) {
-                Image(systemName:exercise.phrase.symbol).font(.system(size:42,weight:.medium)).foregroundStyle(Color.luma).accessibilityHidden(true)
-                Text(exercise.phrase.spanish).font(.system(.largeTitle,design:.rounded,weight:.bold))
-                Text(exercise.meaningText).font(.title3).foregroundStyle(.secondary)
-                audioButtons
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(21).background(Color.lavender,in:RoundedRectangle(cornerRadius:25))
         case .listen,.dictation:
             VStack(spacing:12) {
                 Image(systemName:"waveform.circle.fill").font(.system(size:65)).foregroundStyle(Color.luma)
@@ -219,8 +266,6 @@ struct LessonView:View {
     }
     @ViewBuilder private var response:some View {
         switch exercise.kind {
-        case .flash:
-            Label(exercise.phrase.note,systemImage:"lightbulb").font(.subheadline).foregroundStyle(.secondary).padding(12)
         case .meaning,.reverse,.listen,.cloze:
             ForEach(exercise.options,id:\.self) { option in
                 answerTile(option,selected:picked==option,marked:result != nil && picked==option) { picked=option;Feedback.tap() }
@@ -253,15 +298,20 @@ struct LessonView:View {
         }.buttonStyle(.plain).disabled(result != nil)
     }
     private var audioButtons:some View {
-        HStack(spacing:12) {
-            Button { speech.clear();voice.say(exercise.phrase.spanish,locale:locale) } label:{ Label("Listen",systemImage:"speaker.wave.2.fill").font(.subheadline.bold()).padding(11).background(Color.panel,in:Capsule()) }
-            Button { speech.clear();voice.say(exercise.phrase.spanish,slow:true,locale:locale) } label:{ Label("Slow",systemImage:"tortoise").font(.subheadline.bold()).padding(11).background(Color.panel,in:Capsule()) }
-        }.buttonStyle(.plain).foregroundStyle(Color.luma)
+        VStack(alignment:.leading,spacing:7) {
+            HStack(spacing:12) {
+                Button { speech.clear();voice.say(exercise.phrase.spanish,locale:locale) } label:{ Label("Listen",systemImage:"speaker.wave.2.fill").font(.subheadline.bold()).padding(11).background(Color.panel,in:Capsule()) }
+                Button { speech.clear();voice.say(exercise.phrase.spanish,slow:true,locale:locale) } label:{ Label("Slow",systemImage:"tortoise").font(.subheadline.bold()).padding(11).background(Color.panel,in:Capsule()) }
+            }.buttonStyle(.plain).foregroundStyle(Color.luma)
+            if voice.isSpeaking { Label("Playing · "+voice.voiceName,systemImage:"waveform").font(.caption).foregroundStyle(.secondary) }
+            if !voice.errorMessage.isEmpty { Text(voice.errorMessage).font(.caption).foregroundStyle(.orange) }
+        }
     }
     private var writingField:some View {
         VStack(alignment:.leading,spacing:7) {
             TextField("Type in Spanish…",text:$typed,axis:.vertical).lineLimit(2...5).textInputAutocapitalization(.never).autocorrectionDisabled().padding(16).frame(minHeight:90,alignment:.topLeading).background(Color.panel,in:RoundedRectangle(cornerRadius:18)).disabled(result != nil)
             if exercise.kind == .write || writingInstead { Text("Recall the studied model. Other valid translations may differ.").font(.caption).foregroundStyle(.secondary) }
+            Text("Accents and capitalization are optional.").font(.caption).foregroundStyle(.secondary)
         }
     }
     private var wordBuilder:some View {
@@ -311,12 +361,13 @@ struct LessonView:View {
         VStack(alignment:.leading,spacing:10) {
             if let value=result {
                 HStack(alignment:.top,spacing:10) {
-                    Image(systemName:value ? "checkmark.circle.fill" : "lightbulb.fill").font(.title2)
+                    Image(systemName:value ? "checkmark.circle.fill" : "lightbulb.fill").font(.title2).symbolEffect(.bounce,value:motion && !reduceMotion && value ? burst : 0)
                     VStack(alignment:.leading,spacing:4) {
                         Text(value ? rewardTitle : "Not quite — learn from this").font(.headline)
                         if exercise.kind != .match {
                             Text(exercise.phrase.spanish+" · "+exercise.meaningText).font(.subheadline)
                             if !value { Text(exercise.phrase.note).font(.caption) }
+                            if value && spellingReminder { Text("Correct! Notice the Spanish spelling above.").font(.caption) }
                         } else { Text("All pairs matched").font(.subheadline) }
                         if value { Text(rewardSubtitle).font(.caption.weight(.semibold)) }
                     }
@@ -324,14 +375,14 @@ struct LessonView:View {
                     if value && combo>0 && combo%3==0 { ZStack { Image(systemName:"sparkles").font(.title); RewardBurst(token:burst,large:false).scaleEffect(0.45) }.frame(width:42,height:42) }
                 }.foregroundStyle(value ? Color.luma : Color.orange).padding(13).background(value ? Color.lavender : Color.orange.opacity(0.10),in:RoundedRectangle(cornerRadius:15))
             }
-            LumaButton(title:result != nil || exercise.kind == .flash ? "Continue" : exercise.kind == .match ? "Match all pairs" : "Check answer",icon:result != nil ? "arrow.right" : "checkmark",enabled:canSubmit) {
-                if result != nil || exercise.kind == .flash { advance() } else { check() }
+            LumaButton(title:result != nil ? "Continue" : exercise.kind == .match ? "Match all pairs" : "Check answer",icon:result != nil ? "arrow.right" : "checkmark",enabled:canSubmit) {
+                if result != nil { advance() } else { check() }
             }
         }.padding(.horizontal,18).padding(.vertical,13).background(Color.paper).overlay(alignment:.top){ Divider() }
             .animation(motion && !reduceMotion ? .easeOut(duration:0.22) : nil,value:result)
     }
     private var canSubmit:Bool {
-        if result != nil || exercise.kind == .flash { return true }
+        if result != nil { return true }
         switch exercise.kind {
         case .meaning,.reverse,.listen,.cloze:return picked != nil
         case .build:return !chosen.isEmpty
@@ -341,7 +392,7 @@ struct LessonView:View {
         }
     }
     private func prepare() {
-        picked=nil;typed="";chosen=[];result=nil;hint=false;writingInstead=false;matched=[];matchLeft=nil;matchMissed=[];matchError=""
+        picked=nil;typed="";chosen=[];result=nil;hint=false;writingInstead=false;spellingReminder=false;matched=[];matchLeft=nil;matchMissed=[];matchError=""
         speech.clear()
         let base=exercise.phrase.spanish.split(separator:" ").map(String.init)
         var extra:[String]=[]
@@ -374,11 +425,11 @@ struct LessonView:View {
         case .reverse:correct=picked==p.spanish
         case .cloze:correct=picked==exercise.missing
         case .build:correct=normalized(chosen.map{tokens[$0]}.joined(separator:" "))==normalized(p.spanish)
-        case .dictation:correct=exactSpanish(typed)==exactSpanish(p.spanish)
-        case .write:correct=exercise.immersion ? exactSpanish(typed)==exactSpanish(p.spanish) : normalized(typed)==normalized(p.spanish)
-        case .speak:correct=normalized(writingInstead ? typed : speech.transcript)==normalized(p.spanish)
+        case .dictation,.write:correct=SpanishAnswers.matches(typed,p.spanish)
+        case .speak:correct=SpanishAnswers.matches(writingInstead ? typed : speech.transcript,p.spanish)
         default:return
         }
+        spellingReminder=correct && (exercise.kind == .write || exercise.kind == .dictation || (exercise.kind == .speak && writingInstead)) && SpanishAnswers.needsSpellingReminder(typed,p.spanish)
         voice.stop();speech.clear()
         let first=attempted.insert(exercise.id).inserted
         if first { firstTotal += 1;if correct { firstCorrect += 1 } }
@@ -397,8 +448,14 @@ struct LessonView:View {
             if mastered { newMastered += store.crystalCount-oldMastered }
             rewardTitle=levelChanged ? "Level \(store.level)!" : mastered ? "Crystal discovered" : combo%3==0 ? "\(combo) in a row!" : "¡Muy bien!"
             rewardSubtitle="+\(points) XP";burst += 1
+            if combo%3==0 { streakBurst += 1 }
             Feedback.success(levelChanged ? .level : mastered ? .mastery : combo%3==0 ? (combo>=9 ? .comboPeak : combo>=6 ? .comboHigh : .combo) : .correct)
-        } else { combo=0;rewardTitle="";Feedback.retry() }
+        } else {
+            combo=0;rewardTitle="";Feedback.retry()
+            if motion && !reduceMotion {
+                withAnimation(.linear(duration:0.38)) { shakeProgress += 1 }
+            }
+        }
     }
     private func advance() {
         voice.stop();speech.clear()
@@ -446,7 +503,7 @@ struct LessonView:View {
                 }.padding(24)
             }
             LumaButton(title:"Back to path",icon:"checkmark") { dismiss() }.padding(20)
-        }
+        }.overlay { if checkpointPassed { StarShower(token:burst,large:true).allowsHitTesting(false).accessibilityHidden(true) } }
     }
     func summaryStat(_ icon:String,_ value:String,_ label:String)->some View {
         VStack(spacing:8) {
