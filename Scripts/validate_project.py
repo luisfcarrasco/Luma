@@ -30,7 +30,7 @@ project=(root/'Luma.xcodeproj/project.pbxproj').read_text()
 ids=set(re.findall(r'([0-9A-F]{24}) /\* .*? \*/ =',project))
 refs=set(re.findall(r'\b[0-9A-F]{24}\b',project))
 assert refs==ids,refs-ids
-assert 'MARKETING_VERSION = 0.5.0;' in project
+assert 'MARKETING_VERSION = 0.6.0;' in project
 for f in sources:assert f in project,f
 assert 'path = Sounds;' in project
 for j in src.rglob('*.json'):json.loads(j.read_text())
@@ -64,7 +64,7 @@ assert not any('TutorView' in v or 'URLSession' in v or 'OPENAI_API_KEY' in v fo
 assert 'GardenModel.swift' in project and 'GardenView.swift' in project
 assert 'GardenSave? = nil' in sources['Progress.swift']
 assert 'gardenReview:run.review' in sources['LessonView.swift']
-assert 'CURRENT_PROJECT_VERSION = 5;' in project
+assert 'CURRENT_PROJECT_VERSION = 6;' in project
 garden_assets=list((src/'Assets.xcassets').glob('garden_*.imageset'))
 assert len(garden_assets)==18
 for asset in garden_assets:
@@ -97,3 +97,17 @@ for name in sources:
     build_id=re.search(r'([A-F0-9]{24}) /\* build '+re.escape(name)+r' \*/',project)[1]
     assert file_id in group and build_id in phase, name
 print("PASS: all Swift files are members of both Xcode source group and sources build phase.")
+
+# 0.6 tap audio, speech ownership, lesson experience and tolerant grading.
+with wave.open(str(src/'Sounds/tap.wav')) as w:
+    assert w.getsampwidth()==2 and w.getnchannels()==1
+    assert 0.04 < w.getnframes()/w.getframerate() < 0.15
+    values=struct.unpack('<'+'h'*(w.getnframes()),w.readframes(w.getnframes()))
+    assert 0.03 < max(abs(v) for v in values)/32768 < 0.8
+assert 'AnswerRules.swift' in project and 'SpanishAnswers.matches(typed,p.spanish)' in sources['LessonView.swift']
+assert 'lessonOverview' in sources['LessonView.swift'] and '.flash' not in sources['LessonView.swift']
+assert 'AnswerShake' in sources['LessonView.swift'] and 'StarShower' in sources['LessonView.swift']
+assert 'TapSoundObserver' in sources['LumaApp.swift'] and 'var appearance = "Light"' in sources['LumaApp.swift']
+assert 'if ownsAudioSession' in sources['SpeakView.swift'] and 'speechActive' in sources['Rewards.swift']
+assert 'voiceStyle' in sources['Progress.swift'] and 'usesApplicationAudioSession' in sources['Progress.swift']
+print("PASS: tap waveform, lesson overview, forgiving grading, stars/shake, light default, and audio ownership references.")
